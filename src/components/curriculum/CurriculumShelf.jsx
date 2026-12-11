@@ -5,7 +5,6 @@ import { BookOpen, Plus, Sparkles } from 'lucide-react'
 import BookSpine from './BookSpine'
 import CurriculumView from './CurriculumView'
 import MediaLog from './MediaLog'
-import { CURRICULUM_CATEGORIES, SEED_CURRICULA, SEED_MEDIA_LOG } from '../../data/curriculumDefaults'
 
 const TABS = [
   { id: 'Career',      label: 'Career',      color: '#3B82F6' },
@@ -35,10 +34,8 @@ const CurriculumShelf = () => {
   const [selectedCurriculum, setSelectedCurriculum] = useState(null)
   const [addingCurriculum, setAddingCurriculum] = useState(false)
   const [newForm, setNewForm] = useState({ title: '', description: '', estimated_hours: '' })
-  const [seeding, setSeeding] = useState(false)
   const [flippingId, setFlippingId] = useState(null)
   const shelfRef = useRef(null)
-  const reconcilingAcademicRef = useRef(null)
 
   // Horizontal scroll via mouse wheel
   useEffect(() => {
@@ -54,55 +51,6 @@ const CurriculumShelf = () => {
     return () => el.removeEventListener('wheel', handler)
   }, [curricula])
 
-  const seedLibrary = async () => {
-    if (!user?.id || seeding) return
-    setSeeding(true)
-    try {
-      const catMap = {}
-      for (const cat of CURRICULUM_CATEGORIES) {
-        const { data: ins } = await offlineInsert('curriculum_categories', {
-          user_id: user.id, title: cat.title, accent_color: cat.accent_color, position: cat.position,
-        })
-        const insItem = ins?.[0] || ins
-        if (insItem) catMap[insItem.title] = insItem.id
-      }
-      for (let i = 0; i < SEED_CURRICULA.length; i++) {
-        const c = SEED_CURRICULA[i]
-        const categoryId = catMap[c.category]
-        if (!categoryId) continue
-        const { data: curr } = await offlineInsert('curricula', {
-          user_id: user.id, category_id: categoryId, title: c.title,
-          description: c.description, estimated_hours: c.estimated_hours, position: i,
-        })
-        const currItem = curr?.[0] || curr
-        if (!currItem?.id) continue
-        if (c.topics?.length) {
-          for (let idx = 0; idx < c.topics.length; idx++) {
-            const t = c.topics[idx]
-            await offlineInsert('curriculum_topics', {
-              user_id: user.id, curriculum_id: currItem.id, title: t.title,
-              estimated_hours: t.estimated_hours || null,
-              is_recommended_next: t.is_recommended_next || false, position: idx,
-            })
-          }
-        }
-        if (c.resources?.length) {
-          for (const r of c.resources) {
-            await offlineInsert('curriculum_resources', {
-              user_id: user.id, curriculum_id: currItem.id, title: r.title,
-              author: r.author || null, resource_type: r.resource_type || 'book', url: r.url || null,
-            })
-          }
-        }
-      }
-      for (const m of SEED_MEDIA_LOG) {
-        await offlineInsert('media_log', { user_id: user.id, ...m })
-      }
-      fetchAll()
-    } catch (e) { console.error('Seed error:', e) }
-    finally { setSeeding(false) }
-  }
-
   useEffect(() => {
     if (user?.id) fetchAll()
   }, [user?.id, activeTab])
@@ -117,100 +65,7 @@ const CurriculumShelf = () => {
     if (!cat) { setCurricula([]); return }
 
     const { data: currsData } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
-    let currs = [...(currsData || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
-
-    // Auto-seed or reconcile Reinforcement Learning & Research Methodology under Academic
-    if (activeTab === 'Academic' && cat.id) {
-      const rlSeed = SEED_CURRICULA.find(
-        c => c.category === 'Academic' && c.title === 'Reinforcement Learning & Research Methodology'
-      )
-      if (rlSeed) {
-        const normalizedTargetTitle = rlSeed.title.toLowerCase().trim()
-        const reconcileAcademicRl = async () => {
-          const { data: latestCurrsData } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
-          const latestCurrs = [...(latestCurrsData || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
-          const existingRl = latestCurrs.find(c => (c.title || '').toLowerCase().trim() === normalizedTargetTitle)
-
-          if (!existingRl) {
-            const { data: newCurr } = await offlineInsert('curricula', {
-              user_id: user.id,
-              category_id: cat.id,
-              title: rlSeed.title,
-              description: rlSeed.description,
-              estimated_hours: rlSeed.estimated_hours,
-              position: latestCurrs.length,
-            })
-            const currItem = newCurr?.[0] || newCurr
-
-            if (currItem?.id) {
-              if (rlSeed.topics?.length) {
-                for (let idx = 0; idx < rlSeed.topics.length; idx++) {
-                  const t = rlSeed.topics[idx]
-                  await offlineInsert('curriculum_topics', {
-                    user_id: user.id,
-                    curriculum_id: currItem.id,
-                    title: t.title,
-                    estimated_hours: t.estimated_hours || null,
-                    is_recommended_next: t.is_recommended_next || false,
-                    position: idx,
-                  })
-                }
-              }
-              if (rlSeed.resources?.length) {
-                for (const r of rlSeed.resources) {
-                  await offlineInsert('curriculum_resources', {
-                    user_id: user.id,
-                    curriculum_id: currItem.id,
-                    title: r.title,
-                    author: r.author || null,
-                    resource_type: r.resource_type || 'book',
-                    url: r.url || null,
-                  })
-                }
-              }
-            }
-          } else if (rlSeed.topics?.length) {
-            const { data: existingTopicsData } = await offlineSelect('curriculum_topics', {
-              curriculum_id: existingRl.id,
-              user_id: user.id,
-            })
-            const existingTopics = existingTopicsData || []
-            const existingTitles = new Set(existingTopics.map(t => (t.title || '').toLowerCase().trim()))
-            let currentPosition = existingTopics.length > 0
-              ? Math.max(...existingTopics.map(t => t.position || 0)) + 1
-              : 0
-
-            for (const t of rlSeed.topics) {
-              const normalizedTopic = (t.title || '').toLowerCase().trim()
-              if (normalizedTopic && !existingTitles.has(normalizedTopic)) {
-                await offlineInsert('curriculum_topics', {
-                  user_id: user.id,
-                  curriculum_id: existingRl.id,
-                  title: t.title,
-                  estimated_hours: t.estimated_hours || null,
-                  is_recommended_next: t.is_recommended_next || false,
-                  position: currentPosition++,
-                })
-                existingTitles.add(normalizedTopic)
-              }
-            }
-          }
-        }
-
-        try {
-          if (!reconcilingAcademicRef.current) {
-            reconcilingAcademicRef.current = reconcileAcademicRl().finally(() => {
-              reconcilingAcademicRef.current = null
-            })
-          }
-          await reconcilingAcademicRef.current
-          const { data: refetched } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
-          currs = [...(refetched || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
-        } catch (e) {
-          console.warn('Auto-reconcile RL & Research curriculum error:', e)
-        }
-      }
-    }
+    const currs = [...(currsData || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
 
     if (currs?.length) {
       const currIds = new Set(currs.map(c => c.id))
@@ -363,14 +218,7 @@ const CurriculumShelf = () => {
               <div className="text-center py-16 text-nova/60/50 font-body">
                 <BookOpen className="w-12 h-12 mx-auto mb-4 opacity-30" />
                 <p className="text-sm">No curricula yet for {activeTab}.</p>
-                {categories.length === 0 ? (
-                  <button onClick={seedLibrary} disabled={seeding}
-                    className="mt-4 flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl font-display text-sm transition-all bg-pulsar/20 text-pulsar border border-pulsar/30 hover:bg-pulsar/30 disabled:opacity-50">
-                    <Sparkles className="w-4 h-4" /> {seeding ? 'Seeding...' : 'Seed Library'}
-                  </button>
-                ) : (
-                  <p className="text-xs mt-1">Click "New Book" to start your collection.</p>
-                )}
+                <p className="text-xs mt-1">Click "New Book" to start your collection.</p>
               </div>
             )}
           </div>

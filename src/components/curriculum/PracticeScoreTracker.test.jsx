@@ -553,6 +553,19 @@ describe('PracticeScoreTracker - Component UI, Persistence & Migration', () => {
 
   it('handles score deletion on trash click and updates both state and localStorage immediately', async () => {
     const cacheKey = 'polaris_practice_scores_cache_user-ielts-123_curr-ielts-2026';
+    offlineSelect.mockResolvedValue({
+      data: [{
+        id: 'del-1',
+        user_id: 'user-ielts-123',
+        curriculum_id: 'curr-ielts-2026',
+        title: 'IELTS Speaking Practice Test 1 - Parts 1, 2 & 3',
+        category: 'speaking',
+        score: 7.5,
+        band: 7.5,
+        date: '2026-09-17T09:00:00Z'
+      }],
+      error: null
+    });
     render(<PracticeScoreTracker curriculumId="curr-ielts-2026" />);
 
     await waitFor(() => {
@@ -586,7 +599,7 @@ describe('PracticeScoreTracker - Component UI, Persistence & Migration', () => {
     expect(extractScoreReportUrl({ url: 'javascript:alert(1)' })).toBeNull();
   });
 
-  it('initializes and seeds DEFAULT_IELTS_PRACTICE_SCORES when cache and database are empty', async () => {
+  it('does not seed default scores when cache and database are empty', async () => {
     offlineSelect.mockResolvedValue({ data: [], error: null });
     supabase.from.mockImplementation(() => ({
       select: vi.fn().mockReturnThis(),
@@ -596,23 +609,9 @@ describe('PracticeScoreTracker - Component UI, Persistence & Migration', () => {
     render(<PracticeScoreTracker curriculumId="curr-ielts-2026" />);
 
     await waitFor(() => {
-      expect(screen.getAllByText('IELTS Online Tests - Mock Test 2026 January Listening Test 1').length).toBeGreaterThan(0);
+      expect(screen.getByText('0 Tests Logged')).toBeTruthy();
     });
-
-    expect(screen.getAllByText('IELTS Listening Practice Test 201').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 313').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 312').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 311').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 310').length).toBeGreaterThan(0);
-
-    // Check that external link chip is rendered for items with URL
-    const scoreReportLinks = screen.getAllByRole('link', { name: /Score Report/i });
-    expect(scoreReportLinks.length).toBeGreaterThan(0);
-    expect(scoreReportLinks.some(l => l.getAttribute('href') === 'https://ieltsonlinetests.com/score/mock-test-listening-01')).toBe(true);
-
-    // Verify localStorage cache was populated
-    const cached = JSON.parse(localStorage.getItem('polaris_practice_scores_cache_user-ielts-123_curr-ielts-2026'));
-    expect(cached.length).toBe(9);
+    expect(offlineInsert).not.toHaveBeenCalled();
   });
 
   it('submits a new practice score log with optional URL', async () => {
@@ -640,21 +639,15 @@ describe('PracticeScoreTracker - Component UI, Persistence & Migration', () => {
     });
   });
 
-  it('synchronously loads DEFAULT_IELTS_PRACTICE_SCORES on initial render when localStorage is empty', () => {
+  it('starts empty on initial render when localStorage is empty', () => {
     offlineSelect.mockReturnValue(new Promise(() => {}));
 
     render(<PracticeScoreTracker curriculumId="curr-ielts-2026" />);
 
-    expect(screen.getAllByText('IELTS Reading Practice Test 313').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 312').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 311').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 310').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Listening Practice Test 201').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Online Tests - Mock Test 2026 January Listening Test 1').length).toBeGreaterThan(0);
-    expect(screen.getByText('9 Tests Logged')).toBeTruthy();
+    expect(screen.getByText('0 Tests Logged')).toBeTruthy();
   });
 
-  it('synchronously merges DEFAULT_IELTS_PRACTICE_SCORES into pre-existing custom cached tests on frame 0', () => {
+  it('preserves pre-existing custom cached tests without injecting defaults', () => {
     const customUserWritingScores = [
       {
         id: 'user-w1',
@@ -692,31 +685,19 @@ describe('PracticeScoreTracker - Component UI, Persistence & Migration', () => {
 
     render(<PracticeScoreTracker curriculumId="curr-ielts-2026" />);
 
-    // Custom writing tests appear immediately on frame 0
+    // Custom writing tests appear immediately on frame 0 without injecting defaults
     expect(screen.getAllByText('Writing Task 1 Process Diagram').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Writing Task 2 Technology Essay').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Writing Task 2 Education Essay').length).toBeGreaterThan(0);
 
-    // Default reading tests (4 tests) and listening tests (2 tests) appear immediately on frame 0
-    expect(screen.getAllByText('IELTS Reading Practice Test 313').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 312').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 311').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Reading Practice Test 310').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Listening Practice Test 201').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('IELTS Online Tests - Mock Test 2026 January Listening Test 1').length).toBeGreaterThan(0);
+    expect(screen.getByText('3 Tests Logged')).toBeTruthy();
+    expect(screen.getByText('3 tests')).toBeTruthy();
 
-    // Reading module card should show 4 tests, Listening module card should show 2 tests, Writing shows 5 tests
-    expect(screen.getByText('12 Tests Logged')).toBeTruthy();
-    expect(screen.getByText('4 tests')).toBeTruthy();
-    expect(screen.getByText('2 tests')).toBeTruthy();
-    expect(screen.getByText('5 tests')).toBeTruthy();
-
-    // Verify localStorage cache was updated synchronously with the merged 12 tests
     const cached = JSON.parse(localStorage.getItem(cacheKey));
-    expect(cached.length).toBe(12);
+    expect(cached.length).toBe(3);
   });
 
-  it('does not call Supabase or offlineApi when practice_scores is in missingTables, showing local defaults only', async () => {
+  it('does not call Supabase or offlineApi when practice_scores is in missingTables, staying empty without seeding', async () => {
     markTableMissing('practice_scores');
     offlineSelect.mockClear();
     offlineInsert.mockClear();
@@ -724,9 +705,7 @@ describe('PracticeScoreTracker - Component UI, Persistence & Migration', () => {
 
     render(<PracticeScoreTracker curriculumId="curr-ielts-2026" />);
 
-    // Verify local defaults render cleanly
-    expect(screen.getAllByText('IELTS Reading Practice Test 310').length).toBeGreaterThan(0);
-    expect(screen.getByText('9 Tests Logged')).toBeTruthy();
+    expect(screen.getByText('0 Tests Logged')).toBeTruthy();
 
     // Verify neither offlineSelect nor supabase.from were called
     expect(offlineSelect).not.toHaveBeenCalled();

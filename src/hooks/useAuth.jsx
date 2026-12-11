@@ -3,12 +3,6 @@ import { supabase } from '../lib/supabase'
 import { safeMutate } from '../lib/safeMutate'
 import { initSyncManager, clearSyncManager } from '../lib/syncManager'
 import { offlineSelect, offlineInsert, offlineUpdate, offlineDelete, offlineUpsert } from '../lib/offlineApi'
-import { 
-  DEFAULT_MILESTONES, DEFAULT_NODES, DEFAULT_SUBNODES,
-  DEFAULT_GOALS, DEFAULT_HABITS, DEFAULT_FOCUS_ITEMS, DEFAULT_BACKBURNER, DEFAULT_EULOGY,
-  DEFAULT_CLARITY_ANCHOR, DEFAULT_CURRENT_CHAPTER
-} from '../data/defaults'
-import { CURRICULUM_CATEGORIES, SEED_CURRICULA, SEED_MEDIA_LOG } from '../data/curriculumDefaults'
 
 const AuthContext = createContext(null)
 
@@ -177,12 +171,11 @@ export const AuthProvider = ({ children }) => {
       if (!data || data.length === 0) {
         const { data: newProfile, error: insertError } = await offlineInsert('profiles', { 
               id: userId,
-              clarity_anchor: DEFAULT_CLARITY_ANCHOR,
-              current_chapter: DEFAULT_CURRENT_CHAPTER
+              clarity_anchor: '',
+              current_chapter: ''
         })
 
         if (insertError) { console.error('Profile insert error:', insertError); return }
-        await seedUserData(userId)
         setProfile(newProfile)
         return
       }

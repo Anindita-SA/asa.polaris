@@ -310,21 +310,12 @@ export default function PracticeScoreTracker({ curriculumId }) {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const merged = mergeScoresWithDefaults(parsed, DEFAULT_IELTS_PRACTICE_SCORES);
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify(merged));
-          } catch (e) {}
-          return merged;
+          return parsed;
         }
       }
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify(DEFAULT_IELTS_PRACTICE_SCORES));
-        } catch (e) {}
-      }
-      return DEFAULT_IELTS_PRACTICE_SCORES;
+      return [];
     } catch (err) {
-      return DEFAULT_IELTS_PRACTICE_SCORES;
+      return [];
     }
   });
   const [loading, setLoading] = useState(false);
@@ -353,29 +344,21 @@ export default function PracticeScoreTracker({ curriculumId }) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed)) {
             hasLocalCache = true;
-            const merged = mergeScoresWithDefaults(parsed, DEFAULT_IELTS_PRACTICE_SCORES);
-            initialScores = merged;
+            initialScores = parsed;
             if (isMounted) {
-              setScores(merged);
+              setScores(parsed);
             }
-            try {
-              localStorage.setItem(cacheKey, JSON.stringify(merged));
-            } catch (storageErr) {}
           }
         }
       } catch (e) {
         // Ignore cache parsing errors
       }
 
-      // If no local cache exists at all, initialize with defaults
-      if (!hasLocalCache || initialScores.length === 0) {
-        initialScores = DEFAULT_IELTS_PRACTICE_SCORES;
+      if (!hasLocalCache) {
+        initialScores = [];
         if (isMounted) {
-          setScores(DEFAULT_IELTS_PRACTICE_SCORES);
+          setScores([]);
         }
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify(DEFAULT_IELTS_PRACTICE_SCORES));
-        } catch (storageErr) {}
       }
 
       if (!user?.id) {
@@ -383,11 +366,10 @@ export default function PracticeScoreTracker({ curriculumId }) {
         return;
       }
 
-      // If practice_scores is known to be missing in Supabase schema, show local default scores only and skip network calls
+      // If practice_scores is known to be missing in Supabase schema, use local cache only and skip network calls
       if (isTableMissing('practice_scores')) {
-        const mergedData = mergeScoresWithDefaults(initialScores, DEFAULT_IELTS_PRACTICE_SCORES);
         if (isMounted) {
-          setScores(mergedData);
+          setScores(initialScores);
           setLoading(false);
         }
         return;
@@ -431,33 +413,11 @@ if (curriculumId) { data = data.filter(d => d.curriculum_id === curriculumId || 
 data.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
         if (!error && data && isMounted) {
-          const mergedData = mergeScoresWithDefaults(data, DEFAULT_IELTS_PRACTICE_SCORES);
-          setScores(mergedData);
+          setScores(data);
           try {
-            localStorage.setItem(cacheKey, JSON.stringify(mergedData));
+            localStorage.setItem(cacheKey, JSON.stringify(data));
           } catch (storageErr) {
             // Ignore storage quota errors
-          }
-
-          const missingDefaults = DEFAULT_IELTS_PRACTICE_SCORES.filter(def => mergedData.includes(def));
-          if (missingDefaults.length > 0) {
-            const seedPayload = missingDefaults.map(item => ({
-              id: item.id || generateUUID(),
-              user_id: user.id,
-              curriculum_id: curriculumId || null,
-              title: item.title,
-              category: item.category,
-              score: item.score,
-              total: item.total || null,
-              band: item.band || calculateBand(item.score, item.category, item.total),
-              url: item.url || null,
-              date: item.date || new Date().toISOString(),
-              created_at: item.date || new Date().toISOString(),
-            }));
-
-            for (const payload of seedPayload) {
-              await offlineInsert('practice_scores', payload);
-            }
           }
         } else if (error && isMounted) {
           // If Supabase table is not yet created or returns error, keep local scores intact
