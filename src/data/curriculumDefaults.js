@@ -64,7 +64,7 @@ export const SEED_CURRICULA = [
       { title: 'Interview preparation', estimated_hours: 2 },
     ],
     resources: [
-      { title: 'European MSc & Erasmus Mundus program guides', resource_type: 'article' },
+      { title: 'European MSc & Fellowship program guides', resource_type: 'article' },
       { title: 'Faculty cold outreach & academic email guide', resource_type: 'article' },
       { title: 'Graduate program & scholarship deadline tracker', resource_type: 'article' },
       { title: 'Statement of Purpose & academic CV checklist', resource_type: 'article' },

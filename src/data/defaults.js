@@ -222,7 +222,7 @@ export const DEFAULT_CURRICULUM = [
       "Program shortlisting - fit, curriculum, and funding",
       "SOP writing - narrative arc and differentiation",
       "Cold emailing faculty - template and tracking",
-      "Scholarship mapping - merit and Erasmus Mundus options",
+      "Scholarship mapping - merit and fellowship options",
       "Transcripts, MOI, and official document logistics",
       "Recommendation letter coordination",
     ],
