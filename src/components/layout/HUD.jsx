@@ -69,10 +69,7 @@ const HUD = ({ activeView, setActiveView, rightPanelOpen, setRightPanelOpen }) =
   const navItems = [
     { id: 'graph', label: 'Constellation' },
     { id: 'day_guide', label: 'Day Guide' },
-    { id: 'focus', label: 'Focus' },
-    { id: 'goals', label: 'Goals' },
     { id: 'timeline', label: 'Timeline' },
-    { id: 'journal', label: 'Journal' },
     { id: 'calendar', label: 'Calendar' },
     { id: 'curriculum', label: 'Curriculum' },
     { id: 'fitness', label: 'Orbit' },

@@ -126,6 +126,9 @@ vi.mock('../components/panels/CalendarView', () => ({
     if (dashboardTestControl.throwCalendarChunkError) {
       throw new Error('Failed to fetch dynamically imported module');
     }
+    if (dashboardTestControl.suspendFocusView) {
+      throw new Promise(() => {});
+    }
     return <div data-testid="calendar-view">Calendar View Content</div>;
   }
 }));
@@ -262,7 +265,7 @@ describe('Dashboard Top-Level Navigation to Day Guide Matrix', () => {
 
     render(<Dashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Focus' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
     await waitFor(
       () => {
         expect(screen.getByText('Loading view...')).toBeVisible();

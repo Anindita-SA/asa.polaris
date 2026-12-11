@@ -116,6 +116,10 @@ const Dashboard = () => {
         localStorage.setItem('polaris_active_view', 'fitness')
         return 'fitness'
       }
+      if (stored === 'goals' || stored === 'focus' || stored === 'journal') {
+        localStorage.setItem('polaris_active_view', 'graph')
+        return 'graph'
+      }
       return stored || 'graph'
     } catch {
       return 'graph'
@@ -202,10 +206,7 @@ const Dashboard = () => {
     let content = null
     switch (activeView) {
       case 'day_guide': content = <DayGuideView />; break
-      case 'focus': content = <FocusBoard />; break
-      case 'goals': content = <GoalsPanel filterNodeId={selectedNode?.id} onJumpToNode={jumpToNode} />; break
       case 'timeline': content = <Timeline filterNodeId={selectedNode?.id} onJumpToNode={jumpToNode} />; break
-      case 'journal': content = <Journal />; break
       case 'calendar': content = <CalendarView />; break
       case 'curriculum': content = <Curriculum />; break
       case 'reach_out': content = <FitnessBridge defaultSubTab="reach_out" />; break

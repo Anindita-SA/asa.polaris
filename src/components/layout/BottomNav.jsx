@@ -16,10 +16,7 @@ import {
 const NAV_ITEMS = [
   { id: 'day_guide', label: 'Day Guide', icon: Sun },
   { id: 'graph', label: 'Constellation', icon: Network },
-  { id: 'focus', label: 'Focus', icon: Crosshair },
-  { id: 'goals', label: 'Goals', icon: Target },
   { id: 'timeline', label: 'Timeline', icon: GitCommitHorizontal },
-  { id: 'journal', label: 'Journal', icon: BookOpen },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'curriculum', label: 'Curriculum', icon: GraduationCap },
   { id: 'fitness', label: 'Orbit', icon: Orbit },
