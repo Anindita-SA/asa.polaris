@@ -28,3 +28,8 @@ The Morning Brief & Opportunity Scout pipeline delivers curated news and verifie
 - **One-Click Task Conversion**:
   - Clicking "Flag to Apply" converts an opportunity into an active Polaris task pre-filled with deadline and eligibility notes.
 
+### 3. Pause Controls (`Settings > Signals & Scout`)
+- **Feature Flags**: `opportunity_scout_paused` and `morning_brief_scout_paused` stored in `user_settings.feature_flags`.
+- **Automated Runs**: When paused, daily `pg_cron` jobs, `scripts/run_cloud_scouts.js`, `scripts/scout_opportunities.js`, and `useMorningBrief` auto-mount generation skip execution, `useMorningSequence` transitions immediately to `'brief'` without a 12-second wait, and `HUD.jsx` suppresses the missing-brief system alert.
+- **Manual Override**: Clicking **RUN SCOUT NOW** in `HardwareScoutPanel.jsx` or **GENERATE BRIEF / REGENERATE BRIEF** in `DayBriefView.jsx` sends `manual: true` so explicit on-demand runs still work while paused. CLI overrides (`--force-admin` on `run_cloud_scouts.js`, `--force` on `scout_opportunities.js`) also bypass pause.
+

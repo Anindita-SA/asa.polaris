@@ -29,6 +29,7 @@ const HardwareScoutPanel = () => {
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState({})
   const [isScouting, setIsScouting] = useState(false)
+  const [scoutNotice, setScoutNotice] = useState('')
   const [dismissTargetOpp, setDismissTargetOpp] = useState(null)
   const [expandedIds, setExpandedIds] = useState(new Set())
   const [copiedId, setCopiedId] = useState(null)
@@ -60,9 +61,15 @@ const HardwareScoutPanel = () => {
 
   const invokeScout = async () => {
     setIsScouting(true)
+    setScoutNotice('')
     try {
-      const { error } = await supabase.functions.invoke('scout-opportunities')
+      const { data, error } = await supabase.functions.invoke('scout-opportunities', {
+        body: { manual: true }
+      })
       if (error) throw error
+      if (data?.skipped && data?.message) {
+        setScoutNotice(data.message)
+      }
       await fetchOpportunities()
     } catch (err) {
       console.error('Error invoking scout:', err)
@@ -208,6 +215,12 @@ const HardwareScoutPanel = () => {
           {isScouting ? 'SCOUTING...' : 'RUN SCOUT NOW'}
         </button>
       </div>
+
+      {scoutNotice && (
+        <div role="status" className="p-3 rounded-xl bg-void/70 border border-amber-500/30 text-xs font-mono text-amber-300">
+          {scoutNotice}
+        </div>
+      )}
 
       {opportunities.length === 0 ? (
         <div className="glass p-6 rounded-xl border border-pulsar/40 text-nova/60 text-center">

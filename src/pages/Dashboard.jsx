@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useRef, lazy, Suspense, Component } from 'react'
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense, Component } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { useRecurringTasks } from '../hooks/useRecurringTasks'
 import { useMorningBrief } from '../hooks/useMorningBrief'
 import { useMorningSequence } from '../hooks/useMorningSequence'
+import { useNotificationSettings } from '../hooks/useNotificationSettings'
 import { useAuth } from '../hooks/useAuth'
 import { offlineSelect } from '../lib/offlineApi'
+import { getLocalDateStr } from '../data/blueprintSchedule'
 import HUD from '../components/layout/HUD'
 import Starfield from '../components/layout/Starfield'
 import ConstellationGraph from '../components/graph/ConstellationGraph'
@@ -16,6 +18,8 @@ import RemindersPanel from '../components/panels/RemindersPanel'
 import BottomNav from '../components/layout/BottomNav'
 import BottomSheet from '../components/layout/BottomSheet'
 import SparkPopup from '../components/widgets/SparkPopup'
+import MorningFocusPopup from '../components/modals/MorningFocusPopup'
+import EodCheckinPopup from '../components/modals/EodCheckinPopup'
 
 const DayGuideView = lazy(() => import('../components/views/DayGuideView'))
 const FocusBoard = lazy(() => import('../components/panels/FocusBoard'))
@@ -83,7 +87,29 @@ const Dashboard = () => {
   useRecurringTasks()
   useMorningBrief()
   const { stage, briefItems, markSparkSeen } = useMorningSequence()
+  const { settings: notificationSettings } = useNotificationSettings()
+
+  const initialQueryState = useMemo(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const tabParam = params.get('tab')
+      const eodParam = params.get('eod')
+      return {
+        tab: tabParam === 'fuel' || tabParam === 'fitness' ? 'fitness' : null,
+        openEod: eodParam === '1'
+      }
+    } catch {
+      return { tab: null, openEod: false }
+    }
+  }, [])
+
   const [activeView, setActiveViewState] = useState(() => {
+    if (initialQueryState.tab) {
+      try {
+        localStorage.setItem('polaris_active_view', initialQueryState.tab)
+      } catch {}
+      return initialQueryState.tab
+    }
     try {
       const stored = localStorage.getItem('polaris_active_view')
       if (stored === 'reach_out') {
@@ -95,6 +121,42 @@ const Dashboard = () => {
       return 'graph'
     }
   })
+
+  const [forcedModal, setForcedModal] = useState(() => (initialQueryState.openEod ? 'eod' : null))
+  const [modalRefreshTick, setModalRefreshTick] = useState(0)
+
+  useEffect(() => {
+    const handleOpenMorning = () => setForcedModal('morning')
+    const handleOpenEod = () => setForcedModal('eod')
+    window.addEventListener('open-morning-focus', handleOpenMorning)
+    window.addEventListener('open-eod-checkin', handleOpenEod)
+    return () => {
+      window.removeEventListener('open-morning-focus', handleOpenMorning)
+      window.removeEventListener('open-eod-checkin', handleOpenEod)
+    }
+  }, [])
+
+  const activeModal = useMemo(() => {
+    if (forcedModal === 'eod') return 'eod'
+    if (forcedModal === 'morning') return 'morning'
+    if (stage === 'spark') return 'spark'
+
+    try {
+      const today = getLocalDateStr()
+      const eodHour = Number(notificationSettings?.eodPopupHour) || 21
+      const currentHour = new Date().getHours()
+      const morningDone = localStorage.getItem('polaris_morning_focus_date') === today
+      const eodDone = localStorage.getItem('polaris_eod_checkin_date') === today
+
+      if (currentHour < eodHour && !morningDone) {
+        return 'morning'
+      }
+      if (currentHour >= eodHour && !eodDone) {
+        return 'eod'
+      }
+    } catch {}
+    return null
+  }, [forcedModal, stage, notificationSettings?.eodPopupHour, modalRefreshTick])
 
   const setActiveView = (view) => {
     setActiveViewState(view)
@@ -151,7 +213,7 @@ const Dashboard = () => {
       default: content = null
     }
     return content ? (
-      <Suspense fallback={<ViewFallback />}>
+      <Suspense key={activeView} fallback={<ViewFallback />}>
         {content}
       </Suspense>
     ) : null
@@ -181,7 +243,7 @@ const Dashboard = () => {
 
           {activeView !== 'graph' && (
             <div className="absolute inset-0 overflow-hidden">
-              <ChunkErrorBoundary>
+              <ChunkErrorBoundary key={activeView}>
                 {renderView()}
               </ChunkErrorBoundary>
             </div>
@@ -234,7 +296,7 @@ const Dashboard = () => {
 
       </div>
       
-      {(stage === 'spark') && (
+      {activeModal === 'spark' && (
         <SparkPopup 
           items={(briefItems || []).filter(item => item.type === 'news' || (!item.type && !item.hardware_opportunity_id))}
           onDismiss={() => {
@@ -244,6 +306,24 @@ const Dashboard = () => {
             } catch (e) {}
             setActiveView('day_guide')
             setTimeout(() => window.dispatchEvent(new CustomEvent('nav-day-brief')), 50)
+          }}
+        />
+      )}
+
+      {activeModal === 'morning' && (
+        <MorningFocusPopup
+          onDismiss={() => {
+            setForcedModal(null)
+            setModalRefreshTick((t) => t + 1)
+          }}
+        />
+      )}
+
+      {activeModal === 'eod' && (
+        <EodCheckinPopup
+          onDismiss={() => {
+            setForcedModal(null)
+            setModalRefreshTick((t) => t + 1)
           }}
         />
       )}

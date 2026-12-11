@@ -917,7 +917,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.<table_name> TO service_role;
 |------|------|-------------|
 | `id` | `uuid` | Primary, Default `gen_random_uuid()` |
 | `user_id` | `uuid` | Not Null, Unique, References `auth.users(id)` on delete cascade |
-| `feature_flags` | `jsonb` | Not Null, Default `{"auto_quadrant_suggest": false, "nudges_enabled": true, "nudge_intervals": {}, "contact_reminders_enabled": true, "celebration_sounds": true, "ambient_audio_default": "lofi"}` |
+| `feature_flags` | `jsonb` | Not Null, Default `{"auto_quadrant_suggest": false, "nudges_enabled": true, "nudge_intervals": {}, "contact_reminders_enabled": true, "celebration_sounds": true, "ambient_audio_default": "lofi", "opportunity_scout_paused": false, "morning_brief_scout_paused": false}` |
 | `updated_at` | `timestamptz` | Nullable, Default `now()` |
 
 ### Feature Flags JSONB Schema
@@ -930,6 +930,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.<table_name> TO service_role;
 | `contact_reminders_enabled` | `boolean` | `true` | Enables reach out reminder prompts for relationship tiers |
 | `celebration_sounds` | `boolean` | `true` | Enables audio sound effects and confetti animations on task/milestone completion |
 | `ambient_audio_default` | `text` | `'lofi'` | Default background soundscape preset (lofi, rain, brown_noise, synth) |
+| `opportunity_scout_paused` | `boolean` | `false` | Pauses automated/scheduled Opportunity Scout runs while leaving manual UI runs enabled |
+| `morning_brief_scout_paused` | `boolean` | `false` | Pauses automated Morning Brief generation and suppresses HUD missing-brief alerts while leaving manual brief generation enabled |
 
 ## Table `practice_scores`
 
@@ -1056,6 +1058,58 @@ Unique Constraint: `UNIQUE (plan_id, task_id)`
 | `updated_at` | `timestamptz` | Not Null, Default `now()` |
 
 Unique Constraint: `UNIQUE (user_id, category)`
+
+## Table `brief_sources`
+
+### Columns
+
+| Name | Type | Constraints |
+|------|------|-------------|
+| `id` | `uuid` | Primary, Default `gen_random_uuid()` |
+| `user_id` | `uuid` | Not Null, References `auth.users(id)` on delete cascade |
+| `name` | `text` | Not Null |
+| `url` | `text` | Nullable |
+| `active` | `bool` | Not Null, Default `true` |
+| `created_at` | `timestamptz` | Nullable, Default `now()` |
+
+## Table `workload_snapshots`
+
+### Columns
+
+| Name | Type | Constraints |
+|------|------|-------------|
+| `id` | `uuid` | Primary, Default `gen_random_uuid()` |
+| `user_id` | `uuid` | Not Null, References `auth.users(id)` on delete cascade |
+| `snapshot_date` | `date` | Not Null |
+| `day_mode` | `text` | Not Null, Check `(day_mode IN ('hyperfocus', 'maintenance', 'recovery'))` |
+| `burst_streak` | `int4` | Not Null, Default `0` |
+| `available_focus_minutes` | `int4` | Not Null, Default `0` |
+| `scheduled_load_minutes` | `int4` | Not Null, Default `0` |
+| `pressure_ratio` | `numeric` | Not Null, Default `0` |
+| `rubric_scores` | `jsonb` | Not Null, Default `'{}'::jsonb` |
+| `active_flags` | `jsonb` | Not Null, Default `'[]'::jsonb` |
+| `days_14` | `jsonb` | Not Null, Default `'[]'::jsonb` |
+| `pillar_balance` | `jsonb` | Not Null, Default `'{}'::jsonb` |
+| `calendar_summary` | `jsonb` | Not Null, Default `'{}'::jsonb` |
+| `created_at` | `timestamptz` | Not Null, Default `now()` |
+| `updated_at` | `timestamptz` | Not Null, Default `now()` |
+
+Unique Constraint: `UNIQUE (user_id, snapshot_date)`
+
+## Table `push_subscriptions`
+
+### Columns
+
+| Name | Type | Constraints |
+|------|------|-------------|
+| `id` | `uuid` | Primary, Default `gen_random_uuid()` |
+| `user_id` | `uuid` | Not Null, References `auth.users(id)` on delete cascade |
+| `endpoint` | `text` | Not Null |
+| `p256dh` | `text` | Not Null |
+| `auth` | `text` | Not Null |
+| `created_at` | `timestamptz` | Not Null, Default `now()` |
+
+
 
 
 

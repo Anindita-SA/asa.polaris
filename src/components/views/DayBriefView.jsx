@@ -221,7 +221,7 @@ export default function DayBriefView() {
   };
 
   const handleManualGenerate = async (force = false) => {
-    await generateBrief(force);
+    await generateBrief(force, { manual: true });
     setBriefAttempted(true);
     await fetchExtras();
   };

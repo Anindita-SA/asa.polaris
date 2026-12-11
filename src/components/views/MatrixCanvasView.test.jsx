@@ -928,13 +928,19 @@ describe('MatrixCanvasView', () => {
         featureFlags: { auto_quadrant_suggest: true }
       }));
 
+      const formatOffsetDate = (daysAhead) => {
+        const d = new Date();
+        d.setDate(d.getDate() + daysAhead);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
+
       dbTasks.push({
         id: 'parent-demote-task',
         user_id: mockUser.id,
         title: 'Long Term Infrastructure Upgrade',
         status: 'active',
         quadrant: 'urgent_important', // Currently Q1
-        deadline: '2026-11-30' // Far away
+        deadline: formatOffsetDate(30) // Far away
       });
       dbTasks.push({
         id: 'normal-child-1',
@@ -942,7 +948,7 @@ describe('MatrixCanvasView', () => {
         user_id: mockUser.id,
         title: 'Research Database Options',
         status: 'active',
-        deadline: '2026-11-20' // Far away
+        deadline: formatOffsetDate(20) // Far away
       });
 
       render(<MatrixCanvasView />);

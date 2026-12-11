@@ -278,7 +278,7 @@ describe('FocusBoard', () => {
         user_id: mockUser.id,
         title: 'Winter Internship Abroad',
         why_deferred: 'Applications open in August',
-        context_snapshot: 'Target KAUST, NUS, TU Delft',
+        context_snapshot: 'Target University A, University B',
         revisit_after: '2026-08-01T00:00:00Z',
         created_at: '2026-05-01T10:00:00Z'
       }
@@ -291,7 +291,7 @@ describe('FocusBoard', () => {
     })
 
     expect(screen.getByText('Why deferred: Applications open in August')).toBeDefined()
-    expect(screen.getByText('"Target KAUST, NUS, TU Delft"')).toBeDefined()
+    expect(screen.getByText('"Target University A, University B"')).toBeDefined()
 
     // Delete the backburner item
     const backburnerItemContainer = screen.getByText('Winter Internship Abroad').closest('.glass')

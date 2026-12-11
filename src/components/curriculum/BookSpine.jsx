@@ -1,7 +1,10 @@
-﻿const BookSpine = ({ curriculum, accentColor, onClick, isFlipping }) => {
+﻿import { safeExternalUrl } from '../../lib/urlUtils'
+
+const BookSpine = ({ curriculum, accentColor, onClick, isFlipping }) => {
   const totalTopics = curriculum._topicCount || 0
   const doneTopics = curriculum._doneCount || 0
   const pct = totalTopics > 0 ? Math.round((doneTopics / totalTopics) * 100) : 0
+  const safeCoverUrl = safeExternalUrl(curriculum.cover_url)
 
   return (
     <div
@@ -26,8 +29,8 @@
         <div
           className="w-full h-full rounded-xl overflow-hidden relative group"
           style={{
-            background: curriculum.cover_url
-              ? `url(${curriculum.cover_url}) center/cover`
+            background: safeCoverUrl
+              ? `url("${encodeURI(safeCoverUrl)}") center/cover`
               : `rgba(10, 15, 30, 0.7)`,
             border: `1px solid ${accentColor}40`,
             boxShadow: `4px 8px 24px rgba(0,0,0,0.6)`,

@@ -69,22 +69,37 @@ export function useGoogleCalendarSync() {
       const calendars = calListData.items || [{ id: 'primary', summary: 'Primary' }]
 
       // Fetch 30 days past and 60 days future across ALL calendars
-      const start = new Date()
+      const now = new Date()
+      const start = new Date(now)
       start.setDate(start.getDate() - 30)
-      const end = new Date()
+      const end = new Date(now)
       end.setDate(end.getDate() + 60)
 
+      const { data: existingEvents } = await offlineSelect('calendar_events', { user_id: user.id })
+      const existingByGcalId = new Map()
+      for (const ev of (existingEvents || [])) {
+        if (ev.gcal_event_id) {
+          existingByGcalId.set(ev.gcal_event_id, ev)
+        }
+      }
+
       let totalSyncedCount = 0
+      const fetchedGcalIds = new Set()
+      const failedCalendars = new Set()
 
       // 2. Fetch events from each calendar in parallel
       await Promise.all(calendars.map(async (cal) => {
+        const calendarName = cal.summary || 'Primary'
         try {
           const res = await fetch(
             `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?timeMin=${start.toISOString()}&timeMax=${end.toISOString()}&singleEvents=true&orderBy=startTime`,
             { headers: { Authorization: `Bearer ${providerToken}` } }
           )
 
-          if (!res.ok) return
+          if (!res.ok) {
+            failedCalendars.add(calendarName)
+            return
+          }
 
           const data = await res.json()
           const gcalItems = data.items || []
@@ -92,39 +107,60 @@ export function useGoogleCalendarSync() {
 
           // Upsert into Supabase calendar_events
           for (const item of gcalItems) {
+            if (!item.id || item.status === 'cancelled') continue
+
             const isAllDay = !item.start?.dateTime
             const startTime = item.start?.dateTime || item.start?.date
             const endTime = item.end?.dateTime || item.end?.date
 
             if (!startTime || !endTime) continue
 
+            fetchedGcalIds.add(item.id)
+            const existing = existingByGcalId.get(item.id)
+
             await offlineUpsert('calendar_events', {
-                user_id: user.id,
-                gcal_event_id: item.id,
-                summary: item.summary || '(No title)',
-                description: item.description || '',
-                start_time: new Date(startTime).toISOString(),
-                end_time: new Date(endTime).toISOString(),
-                is_all_day: isAllDay,
-                color_id: item.colorId || cal.colorId || null,
-                location: cal.summary ? `[${cal.summary}] ${item.location || ''}` : item.location || null,
-                source: 'gcal',
-                status: 'confirmed',
-                raw_payload: { ...item, calendar_name: cal.summary },
-                updated_at: new Date().toISOString()
+              ...(existing?.id ? { id: existing.id } : {}),
+              user_id: user.id,
+              gcal_event_id: item.id,
+              summary: item.summary || '(No title)',
+              description: item.description || '',
+              start_time: new Date(startTime).toISOString(),
+              end_time: new Date(endTime).toISOString(),
+              is_all_day: isAllDay,
+              color_id: item.colorId || cal.colorId || null,
+              location: calendarName ? `[${calendarName}] ${item.location || ''}`.trim() : (item.location || null),
+              source: 'gcal',
+              status: 'confirmed',
+              raw_payload: { ...item, calendar_name: calendarName },
+              updated_at: new Date().toISOString()
             })
           }
         } catch (calErr) {
-          console.warn(`Failed to sync calendar ${cal.summary}:`, calErr)
+          failedCalendars.add(calendarName)
+          console.warn(`Failed to sync calendar ${calendarName}:`, calErr)
         }
       }))
+
+      // 3. Prune stale future 'gcal' events that no longer exist in Google Calendar
+      let prunedCount = 0
+      for (const ev of (existingEvents || [])) {
+        if (ev.source !== 'gcal' || !ev.gcal_event_id) continue
+        const evStart = new Date(ev.start_time)
+        if (Number.isNaN(evStart.getTime()) || evStart < now || evStart > end) continue
+        if (fetchedGcalIds.has(ev.gcal_event_id)) continue
+        const evCalName = ev.raw_payload?.calendar_name
+        if (evCalName && failedCalendars.has(evCalName)) continue
+
+        await offlineDelete('calendar_events', { id: ev.id, user_id: user.id })
+        prunedCount += 1
+      }
 
       const timestamp = new Date().toLocaleTimeString()
       setLastSyncedAt(timestamp)
       localStorage.setItem('polaris_last_gcal_sync', timestamp)
 
       await fetchSupabaseSchedule()
-      return { count: totalSyncedCount, calendarCount: calendars.length }
+      return { count: totalSyncedCount, calendarCount: calendars.length, prunedCount }
     } catch (e) {
       console.error('Multi-calendar sync error:', e)
       return { error: e.message }
@@ -203,6 +239,108 @@ export function useGoogleCalendarSync() {
     await fetchSupabaseSchedule()
   }
 
+  // Find or create dedicated secondary "Polaris" subcalendar (never writes to 'primary')
+  const createPolarisFocusBlock = useCallback(async ({ title, startIso, endIso, description = '' }) => {
+    if (!user?.id) {
+      return { error: 'Please sign in to block focus time in Google Calendar.' }
+    }
+    if (!providerToken) {
+      return { error: 'Google Calendar is disconnected or your token expired. Please reconnect Google Calendar in Settings.' }
+    }
+    if (!title || !startIso || !endIso) {
+      return { error: 'Focus block requires title, start time, and end time.' }
+    }
+
+    try {
+      const calListRes = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
+        headers: { Authorization: `Bearer ${providerToken}` }
+      })
+
+      if (calListRes.status === 401 || calListRes.status === 403) {
+        return { error: 'Google Calendar session expired or lacks permission. Please reconnect Google Calendar in Settings.' }
+      }
+      if (!calListRes.ok) {
+        return { error: `Failed to list Google Calendars (${calListRes.status}).` }
+      }
+
+      const calListData = await calListRes.json()
+      let polarisCal = (calListData.items || []).find(
+        (c) => !c.primary && (c.summary || '').trim().toLowerCase() === 'polaris'
+      )
+
+      if (!polarisCal) {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+        const createCalRes = await fetch('https://www.googleapis.com/calendar/v3/calendars', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${providerToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            summary: 'Polaris',
+            description: 'Polaris Hyperfocus & Deep Work Blocks',
+            timeZone
+          })
+        })
+
+        if (createCalRes.status === 401 || createCalRes.status === 403) {
+          return { error: 'Google Calendar session expired or lacks calendar creation permission. Please reconnect Google Calendar.' }
+        }
+        if (!createCalRes.ok) {
+          return { error: `Failed to create Polaris subcalendar (${createCalRes.status}).` }
+        }
+        polarisCal = await createCalRes.json()
+      }
+
+      const insertRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(polarisCal.id)}/events`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${providerToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            summary: title,
+            description: description || 'Polaris Hyperfocus Anchor',
+            start: { dateTime: startIso },
+            end: { dateTime: endIso }
+          })
+        }
+      )
+
+      if (insertRes.status === 401 || insertRes.status === 403) {
+        return { error: 'Google Calendar session expired. Please reconnect Google Calendar in Settings.' }
+      }
+      if (!insertRes.ok) {
+        return { error: `Failed to create focus block (${insertRes.status}).` }
+      }
+
+      const createdEvent = await insertRes.json()
+      await offlineUpsert('calendar_events', {
+        user_id: user.id,
+        gcal_event_id: createdEvent.id,
+        summary: createdEvent.summary || title,
+        description: createdEvent.description || description || '',
+        start_time: new Date(createdEvent.start?.dateTime || startIso).toISOString(),
+        end_time: new Date(createdEvent.end?.dateTime || endIso).toISOString(),
+        is_all_day: false,
+        color_id: createdEvent.colorId || polarisCal.colorId || null,
+        location: '[Polaris]',
+        source: 'gcal',
+        status: 'confirmed',
+        raw_payload: { ...createdEvent, calendar_name: 'Polaris' },
+        updated_at: new Date().toISOString()
+      })
+
+      await fetchSupabaseSchedule()
+      return { event: createdEvent, calendarId: polarisCal.id, error: null }
+    } catch (e) {
+      console.error('Failed to create Polaris focus block:', e)
+      return { error: e?.message || 'Unexpected error creating Google Calendar focus block.' }
+    }
+  }, [user?.id, providerToken, fetchSupabaseSchedule])
+
   // Initial load & Auto-sync effect
   useEffect(() => {
     if (user?.id) {
@@ -224,6 +362,7 @@ export function useGoogleCalendarSync() {
     setAutoSync,
     syncNow,
     createBackup,
+    createPolarisFocusBlock,
     approveProposedEvent,
     rejectProposedEvent,
     refetch: fetchSupabaseSchedule

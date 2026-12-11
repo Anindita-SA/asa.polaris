@@ -23,11 +23,15 @@ import {
   Bot,
   RefreshCw,
   Trash2,
-  Radio
+  Radio,
+  Smartphone,
+  Send,
+  AlertCircle
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { safeMutate } from '../../lib/safeMutate'
 import { useAuth } from '../../hooks/useAuth'
+import { useWebPush } from '../../hooks/useWebPush'
 import {
   useUserSettings,
   DEFAULT_FEATURE_FLAGS,
@@ -154,6 +158,33 @@ const SettingsPanel = ({ open, isOpen, onClose, initialSection = 'all' }) => {
     updateNotificationSettings,
     resetSettings
   } = useUserSettings()
+  const {
+    permission: pushPermission,
+    isSubscribed: isPushSubscribed,
+    subscribing: pushSubscribing,
+    syncing: pushSyncing,
+    testing: pushTesting,
+    subscribeToPush,
+    syncReminderScheduleToProfile,
+    sendTestPush
+  } = useWebPush()
+
+  const [mealTimes, setMealTimes] = useState(() =>
+    Array.isArray(notificationSettings.mealReminderTimes) && notificationSettings.mealReminderTimes.length === 3
+      ? notificationSettings.mealReminderTimes
+      : ['09:00', '14:00', '20:00']
+  )
+  const [eodPopupHour, setEodPopupHour] = useState(() => notificationSettings.eodPopupHour ?? 21)
+  const [pushStatusFeedback, setPushStatusFeedback] = useState(null)
+
+  useEffect(() => {
+    if (Array.isArray(notificationSettings.mealReminderTimes) && notificationSettings.mealReminderTimes.length === 3) {
+      setMealTimes(notificationSettings.mealReminderTimes)
+    }
+    if (notificationSettings.eodPopupHour !== undefined && notificationSettings.eodPopupHour !== null) {
+      setEodPopupHour(notificationSettings.eodPopupHour)
+    }
+  }, [notificationSettings.mealReminderTimes, notificationSettings.eodPopupHour])
 
   const [activeSection, setActiveSection] = useState(initialSection)
 
@@ -372,6 +403,77 @@ const SettingsPanel = ({ open, isOpen, onClose, initialSection = 'all' }) => {
 
   const handleResetDefaults = () => {
     resetSettings()
+  }
+
+  const handleEnablePhonePush = async () => {
+    setPushStatusFeedback(null)
+    try {
+      const res = await subscribeToPush()
+      updateNotificationSettings({ phonePushEnabled: true })
+      setPushStatusFeedback({
+        type: 'success',
+        message: `Phone push active (${res.permission}). Endpoint registered.`
+      })
+    } catch (err) {
+      setPushStatusFeedback({
+        type: 'error',
+        message: err?.message || 'Failed to enable phone push.'
+      })
+    }
+  }
+
+  const handleMealTimeChange = (index, value) => {
+    setMealTimes((prev) => {
+      const next = [...prev]
+      next[index] = value
+      return next
+    })
+  }
+
+  const handleSavePushSchedule = async () => {
+    setPushStatusFeedback(null)
+    const normalizedHour = Number(eodPopupHour)
+    updateNotificationSettings({
+      mealReminderTimes: mealTimes,
+      eodPopupHour: normalizedHour
+    })
+    try {
+      const synced = await syncReminderScheduleToProfile({
+        mealReminderTimes: mealTimes,
+        eodPopupHour: normalizedHour
+      })
+      setPushStatusFeedback({
+        type: 'success',
+        message: `Schedule saved (${synced.healthProfile.timezone}, EOD ${normalizedHour}:00).`
+      })
+    } catch (err) {
+      setPushStatusFeedback({
+        type: 'error',
+        message: err?.message || 'Failed to sync reminder schedule to profile.'
+      })
+    }
+  }
+
+  const handleSendTestPush = async () => {
+    setPushStatusFeedback(null)
+    const res = await sendTestPush()
+    if (res.ok) {
+      const summary = res.data
+        ? `Sent: ${res.data.sent ?? 0}, Subscriptions: ${res.data.subs_count ?? 0}, Timezone: ${res.data.timezone || 'N/A'}`
+        : 'Test push request completed.'
+      const errDetail = Array.isArray(res.data?.errors) && res.data.errors.length > 0
+        ? ` Errors: ${res.data.errors.join('; ')}`
+        : ''
+      setPushStatusFeedback({
+        type: 'success',
+        message: `${summary}${errDetail}`
+      })
+    } else {
+      setPushStatusFeedback({
+        type: 'error',
+        message: `Test push failed: ${res.error || 'Unknown error'}`
+      })
+    }
   }
 
   const SECTIONS = [
@@ -753,6 +855,135 @@ const SettingsPanel = ({ open, isOpen, onClose, initialSection = 'all' }) => {
                 />
               </div>
             </div>
+
+            {/* Phone Web Push & Meal/EOD Reminders */}
+            <div className="p-4 rounded-xl bg-void/50 border border-pulsar/30 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-pulsar/20">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h5 className="text-xs font-display text-starlight font-bold">
+                      Phone Web Push &amp; Meal/EOD Reminders
+                    </h5>
+                    <p className="text-[11px] font-body text-nova/60">
+                      Deliver meal and End-of-Day wrap alerts directly to this device.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  data-testid="push-status-badge"
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase border self-start sm:self-center ${
+                    isPushSubscribed && pushPermission === 'granted'
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                      : pushPermission === 'denied'
+                        ? 'bg-red-500/20 text-red-400 border-red-500/30'
+                        : 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                  }`}
+                >
+                  {isPushSubscribed && pushPermission === 'granted'
+                    ? `Subscribed (${pushPermission})`
+                    : `Not Subscribed (${pushPermission})`}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleEnablePhonePush}
+                  disabled={pushSubscribing}
+                  className="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-display font-bold transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{pushSubscribing ? 'Enabling...' : 'Enable/Refresh Phone Push'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSendTestPush}
+                  disabled={pushTesting}
+                  className="px-3 py-2 rounded-lg bg-void/70 hover:bg-pulsar/20 text-starlight border border-pulsar/30 hover:border-amber-500/40 text-xs font-mono transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{pushTesting ? 'Sending...' : 'Send Test Push'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                {['Meal 1 (Breakfast)', 'Meal 2 (Lunch)', 'Meal 3 (Dinner)'].map((label, idx) => (
+                  <div key={label} className="space-y-1">
+                    <label
+                      htmlFor={`meal-reminder-time-${idx + 1}`}
+                      className="text-[10px] font-mono uppercase tracking-wider text-nova/70 block"
+                    >
+                      {label}
+                    </label>
+                    <input
+                      id={`meal-reminder-time-${idx + 1}`}
+                      type="time"
+                      value={mealTimes[idx] || '09:00'}
+                      onChange={(e) => handleMealTimeChange(idx, e.target.value)}
+                      className="w-full bg-void/70 border border-pulsar/40 rounded-lg px-2.5 py-1.5 text-xs text-starlight outline-none focus:border-amber-500/50 font-mono"
+                    />
+                  </div>
+                ))}
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="eod-popup-hour-select"
+                    className="text-[10px] font-mono uppercase tracking-wider text-nova/70 block"
+                  >
+                    EOD Popup Hour
+                  </label>
+                  <select
+                    id="eod-popup-hour-select"
+                    value={Number(eodPopupHour)}
+                    onChange={(e) => setEodPopupHour(Number(e.target.value))}
+                    className="w-full bg-void/70 border border-pulsar/40 rounded-lg px-2.5 py-1.5 text-xs text-starlight outline-none focus:border-amber-500/50 font-mono cursor-pointer"
+                  >
+                    {[18, 19, 20, 21, 22, 23].map((hr) => (
+                      <option key={hr} value={hr} className="bg-[#0c0f14] text-starlight">
+                        {String(hr).padStart(2, '0')}:00
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-[11px] font-mono text-nova/50">
+                  Syncs meal times, EOD hour, and local timezone to profile.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSavePushSchedule}
+                  disabled={pushSyncing}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-mono font-bold transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{pushSyncing ? 'Saving...' : 'Save Schedule'}</span>
+                </button>
+              </div>
+
+              {pushStatusFeedback && (
+                <div
+                  role="status"
+                  className={`p-2.5 rounded-lg border text-xs font-mono flex items-start gap-2 ${
+                    pushStatusFeedback.type === 'error'
+                      ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  }`}
+                >
+                  {pushStatusFeedback.type === 'error' ? (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span className="break-all">{pushStatusFeedback.message}</span>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -829,6 +1060,36 @@ const SettingsPanel = ({ open, isOpen, onClose, initialSection = 'all' }) => {
               <h4 className="text-xs font-mono text-gold uppercase tracking-wider font-bold">
                 Signals &amp; Scout
               </h4>
+            </div>
+
+            <div className="p-4 rounded-xl bg-void/50 border border-pulsar/30 space-y-3">
+              <div className="pb-2 border-b border-pulsar/20">
+                <h5 className="text-xs font-display text-starlight font-bold">
+                  Scout Controls
+                </h5>
+                <p className="text-[11px] font-body text-nova/60 mt-0.5">
+                  Pause automated opportunity discovery or morning brief generation while keeping manual triggers available.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <ToggleRow
+                  id="toggle-opportunity-scout-paused"
+                  label="Pause Opportunity Scout"
+                  description="Skip scheduled and automated opportunity scouting. Manual Run Scout Now still works."
+                  checked={Boolean(featureFlags.opportunity_scout_paused)}
+                  onChange={(val) => updateFeatureFlag('opportunity_scout_paused', val)}
+                  icon={Compass}
+                />
+                <ToggleRow
+                  id="toggle-morning-brief-scout-paused"
+                  label="Pause Morning Brief Scout"
+                  description="Skip automatic Morning Brief generation and missing-brief alerts. Manual Generate Brief still works."
+                  checked={Boolean(featureFlags.morning_brief_scout_paused)}
+                  onChange={(val) => updateFeatureFlag('morning_brief_scout_paused', val)}
+                  icon={Sparkles}
+                />
+              </div>
             </div>
 
             <div className="p-4 rounded-xl bg-void/50 border border-pulsar/30 space-y-4">

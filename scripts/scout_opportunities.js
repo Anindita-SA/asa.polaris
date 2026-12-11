@@ -116,11 +116,32 @@ JSON only, no preamble/fences:
 
 async function run() {
   const isDryRun = process.argv.includes('--dry-run');
+  const forceRun = process.argv.includes('--force') || process.argv.includes('--admin-override');
   console.log(`Starting Opportunity Scout${isDryRun ? ' [DRY-RUN MODE]' : ''}...`);
 
   validateEnvironment();
   const safeClient = await createSafeClient('scout_opportunities.js', false, isDryRun);
   const userId = safeClient._uid;
+
+  if (!forceRun) {
+    try {
+      const { data: settingsRow, error: settingsErr } = await safeClient
+        .from('user_settings')
+        .select('feature_flags')
+        .eq('user_id', userId)
+        .limit(1)
+        .maybeSingle();
+
+      if (settingsErr) {
+        console.warn('Could not read user_settings pause flag (failing open):', settingsErr.message || settingsErr);
+      } else if (settingsRow?.feature_flags?.opportunity_scout_paused === true) {
+        console.log('Opportunity Scout is paused in settings. Skipping.');
+        return;
+      }
+    } catch (settingsReadErr) {
+      console.warn('Error querying user_settings pause flag (failing open):', settingsReadErr.message || settingsReadErr);
+    }
+  }
 
   // 1. Fetch live RSS opportunity feeds
   const pool = await fetchOpportunityFeeds();

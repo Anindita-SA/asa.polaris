@@ -1,7 +1,16 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // POLARIS - Complete Default Data
-// Generated: May 2026
+// Timeless engineering, research, and portfolio starter defaults
 // ─────────────────────────────────────────────────────────────────────────────
+
+const futureIsoDate = (daysAhead = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 
 // ── Identity ──────────────────────────────────────────────────────────────────
 
@@ -12,7 +21,7 @@ export const DEFAULT_CURRENT_CHAPTER = "Chapter I: The Foundation";
 
 export const DEFAULT_EULOGY = {
   version_label: "Original Blueprint",
-  written_date: "2024-06-25",
+  written_date: futureIsoDate(0),
   content:
     "A dedicated engineer and designer devoted to making impactful technology, sustainable products, and creative systems that empower communities. Devoted to lifelong learning and building things that matter, combining technical rigor with human-centered design, and achieving independence through creative invention.",
 };
@@ -27,17 +36,17 @@ export const DEFAULT_NODES = [
 ];
 
 export const DEFAULT_SUBNODES = [
-  { type: "career",   title: "Portfolio",        description: "Projects documented with design process",                    x_pos: 0.08, y_pos: 0.1,  parentTitle: "Career"    },
-  { type: "career",   title: "MSc Applications", description: "Target programs across Europe, Jan 2027 submission",         x_pos: 0.18, y_pos: 0.05, parentTitle: "Career"    },
-  { type: "career",   title: "CHAARG",           description: "LiPo mod board - CHAARG-L and CHAARG-P variants",            x_pos: 0.28, y_pos: 0.1,  parentTitle: "Career"    },
-  { type: "career",   title: "Survey Paper",     description: "DAB converter control strategies - IEEE Access target",      x_pos: 0.18, y_pos: 0.2,  parentTitle: "Career"    },
-  { type: "career",   title: "Solar Scheduler",  description: "Solar-aware deferrable load scheduler - IEEE conference",    x_pos: 0.08, y_pos: 0.25, parentTitle: "Career"    },
-  { type: "career",   title: "Deskimon",         description: "Desk companion with pomodoro - product, not just concept",   x_pos: 0.28, y_pos: 0.25, parentTitle: "Career"    },
-  { type: "academic", title: "Coursework",       description: "Core modules and electives - protect GPA floor",             x_pos: 0.72, y_pos: 0.1,  parentTitle: "Academic"  },
-  { type: "academic", title: "DAB Research",     description: "DAB converter hardware and control validation",               x_pos: 0.82, y_pos: 0.15, parentTitle: "Academic"  },
-  { type: "self",     title: "Fitness",          description: "Consistent athletic training and movement habit",            x_pos: 0.38, y_pos: 0.85, parentTitle: "Self"      },
-  { type: "self",     title: "Creative",         description: "Substack, conservation art, music, storytelling",            x_pos: 0.5,  y_pos: 0.92, parentTitle: "Self"      },
-  { type: "self",     title: "Financial",        description: "FI roadmap - entrepreneurship not employment",               x_pos: 0.62, y_pos: 0.85, parentTitle: "Self"      },
+  { type: "career",   title: "Portfolio",             description: "Engineering projects documented with design process",       x_pos: 0.08, y_pos: 0.1,  parentTitle: "Career"    },
+  { type: "career",   title: "Graduate Applications", description: "Target graduate programs, statements, and scholarships",   x_pos: 0.18, y_pos: 0.05, parentTitle: "Career"    },
+  { type: "career",   title: "Hardware Prototyping",  description: "Custom schematics, PCB layout, and board validation",       x_pos: 0.28, y_pos: 0.1,  parentTitle: "Career"    },
+  { type: "career",   title: "Research Paper",        description: "Literature review, experiments, and journal manuscript",    x_pos: 0.18, y_pos: 0.2,  parentTitle: "Career"    },
+  { type: "career",   title: "Systems Engineering",   description: "Embedded firmware, control loops, and automation builds",   x_pos: 0.08, y_pos: 0.25, parentTitle: "Career"    },
+  { type: "career",   title: "Product Design",        description: "Human-centered hardware concepts and physical prototypes",  x_pos: 0.28, y_pos: 0.25, parentTitle: "Career"    },
+  { type: "academic", title: "Coursework",            description: "Core engineering modules, labs, and assessments",           x_pos: 0.72, y_pos: 0.1,  parentTitle: "Academic"  },
+  { type: "academic", title: "Lab Research",          description: "Experimental validation, simulation, and advisor syncs",    x_pos: 0.82, y_pos: 0.15, parentTitle: "Academic"  },
+  { type: "self",     title: "Fitness",               description: "Consistent athletic training and movement habit",           x_pos: 0.38, y_pos: 0.85, parentTitle: "Self"      },
+  { type: "self",     title: "Creative",              description: "Technical writing, sketching, music, and storytelling",     x_pos: 0.5,  y_pos: 0.92, parentTitle: "Self"      },
+  { type: "self",     title: "Financial",             description: "Budgeting, savings rate, and long-term independence",       x_pos: 0.62, y_pos: 0.85, parentTitle: "Self"      },
 ];
 
 // ── Goals ─────────────────────────────────────────────────────────────────────
@@ -45,74 +54,71 @@ export const DEFAULT_SUBNODES = [
 export const DEFAULT_GOALS = [
 
   // ── DAILY ────────────────────────────────────────────────────────────────────
-  { node_title: "Survey Paper",     scope: "daily", title: "Read and annotate 1 DAB paper",                      target: 1,  unit: "paper",    xp_reward: 20 },
-  { node_title: "Portfolio",        scope: "daily", title: "Add content to a portfolio case study",              target: 1,  unit: "session",  xp_reward: 20 },
-  { node_title: "Fitness",          scope: "daily", title: "Complete Greek Commoner Workout or 30min movement",  target: 1,  unit: "session",  xp_reward: 15 },
-  { node_title: "Creative",         scope: "daily", title: "10 minutes of non-technical creative work",          target: 10, unit: "minutes",  xp_reward: 10 },
+  { node_title: "Research Paper",        scope: "daily", title: "Read and annotate 1 peer-reviewed paper",           target: 1,  unit: "paper",    xp_reward: 20 },
+  { node_title: "Portfolio",             scope: "daily", title: "Add content to an engineering portfolio case study", target: 1,  unit: "session",  xp_reward: 20 },
+  { node_title: "Fitness",               scope: "daily", title: "Complete strength session or 30 min movement",       target: 1,  unit: "session",  xp_reward: 15 },
+  { node_title: "Creative",              scope: "daily", title: "10 minutes of non-technical creative work",          target: 10, unit: "minutes",  xp_reward: 10 },
 
   // ── WEEKLY ───────────────────────────────────────────────────────────────────
-  { node_title: "Survey Paper",     scope: "weekly", title: "Read and annotate DAB papers for literature base",           target: 5,  unit: "papers",   xp_reward: 50 },
-  { node_title: "Survey Paper",     scope: "weekly", title: "Write 500 words of survey paper draft",                      target: 500, unit: "words",   xp_reward: 50 },
-  { node_title: "CHAARG",           scope: "weekly", title: "Make progress on CHAARG-L schematic in KiCad",               target: 1,  unit: "session",  xp_reward: 50 },
-  { node_title: "Solar Scheduler",  scope: "weekly", title: "Work on solar scheduler firmware or hardware",                target: 2,  unit: "sessions", xp_reward: 50 },
-  { node_title: "Portfolio",        scope: "weekly", title: "Work on portfolio site or project documentation",             target: 2,  unit: "sessions", xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "weekly", title: "Research one university or scholarship on tracker",           target: 1,  unit: "entry",    xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "weekly", title: "Complete IELTS Week 1: Diagnostic mock + targeted drilling (45 min/day)", target: 5, unit: "sessions", xp_reward: 75 },
-  { node_title: "MSc Applications", scope: "weekly", title: "Complete IELTS Week 2: Light drilling (30 min/day)", target: 5, unit: "sessions", xp_reward: 75 },
-  { node_title: "MSc Applications", scope: "weekly", title: "Complete IELTS Week 3: Maintenance - 1 essay + 1 speaking recording (25 min/day)", target: 5, unit: "sessions", xp_reward: 75 },
-  { node_title: "MSc Applications", scope: "weekly", title: "Complete IELTS Week 4: IDP App timed mock + final review (20-25 min/day)", target: 5, unit: "sessions", xp_reward: 75 },
-  { node_title: "Fitness",          scope: "weekly", title: "Complete 4 resistance band sessions",                        target: 4,  unit: "sessions", xp_reward: 50 },
-  { node_title: "Creative",         scope: "weekly", title: "Write one Substack draft or creative entry",                 target: 1,  unit: "draft",    xp_reward: 50 },
-  { node_title: "Coursework",       scope: "weekly", title: "Stay on top of assigned coursework - no backlogs",           target: 1,  unit: "review",   xp_reward: 50 },
-  { node_title: "DAB Research",     scope: "weekly", title: "Meet with or update research advisor on DAB progress",      target: 1,  unit: "update",   xp_reward: 50 },
+  { node_title: "Research Paper",        scope: "weekly", title: "Read and annotate papers for literature base",              target: 5,   unit: "papers",   xp_reward: 50 },
+  { node_title: "Research Paper",        scope: "weekly", title: "Write 500 words of manuscript draft",                      target: 500, unit: "words",    xp_reward: 50 },
+  { node_title: "Hardware Prototyping",  scope: "weekly", title: "Advance schematic or PCB layout in KiCad",                 target: 1,   unit: "session",  xp_reward: 50 },
+  { node_title: "Systems Engineering",   scope: "weekly", title: "Work on embedded firmware or control simulation",            target: 2,   unit: "sessions", xp_reward: 50 },
+  { node_title: "Portfolio",             scope: "weekly", title: "Work on portfolio site or project documentation",            target: 2,   unit: "sessions", xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "weekly", title: "Research one graduate program or scholarship on tracker",    target: 1,   unit: "entry",    xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "weekly", title: "Draft or refine Statement of Purpose section",               target: 2,   unit: "sessions", xp_reward: 50 },
+  { node_title: "Fitness",               scope: "weekly", title: "Complete 4 resistance or strength sessions",                 target: 4,   unit: "sessions", xp_reward: 50 },
+  { node_title: "Creative",              scope: "weekly", title: "Write one essay draft or creative study",                  target: 1,   unit: "draft",    xp_reward: 50 },
+  { node_title: "Coursework",            scope: "weekly", title: "Stay on top of assigned coursework with zero backlogs",      target: 1,   unit: "review",   xp_reward: 50 },
+  { node_title: "Lab Research",          scope: "weekly", title: "Meet with or update research advisor on lab progress",       target: 1,   unit: "update",   xp_reward: 50 },
 
   // ── MONTHLY ──────────────────────────────────────────────────────────────────
-  { node_title: "Survey Paper",     scope: "monthly", title: "Complete one full section of the survey paper",             target: 1,  unit: "section",    xp_reward: 50 },
-  { node_title: "Survey Paper",     scope: "monthly", title: "Collect and categorize 20+ DAB papers in Zotero",           target: 20, unit: "papers",     xp_reward: 50 },
-  { node_title: "CHAARG",           scope: "monthly", title: "Complete one major CHAARG milestone (schematic/BOM/PCB)",   target: 1,  unit: "milestone",  xp_reward: 50 },
-  { node_title: "Solar Scheduler",  scope: "monthly", title: "Complete one phase of solar scheduler project",             target: 1,  unit: "phase",      xp_reward: 50 },
-  { node_title: "Portfolio",        scope: "monthly", title: "Publish one complete project case study to portfolio site",  target: 1,  unit: "case study", xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "monthly", title: "Research and verify 5 university deadlines + requirements", target: 5,  unit: "unis",       xp_reward: 50 },
-  { node_title: "Fitness",          scope: "monthly", title: "Track progressive overload - increase reps or resistance",  target: 1,  unit: "milestone",  xp_reward: 50 },
-  { node_title: "Creative",         scope: "monthly", title: "Publish one Substack post",                                 target: 1,  unit: "post",       xp_reward: 50 },
-  { node_title: "Financial",        scope: "monthly", title: "Review spending and scholarship deadlines for the month",   target: 1,  unit: "review",     xp_reward: 50 },
-  { node_title: "Coursework",       scope: "monthly", title: "Complete all lab assignments and submissions on time",      target: 1,  unit: "month",      xp_reward: 50 },
+  { node_title: "Research Paper",        scope: "monthly", title: "Complete one full section of the research manuscript",     target: 1,  unit: "section",    xp_reward: 50 },
+  { node_title: "Research Paper",        scope: "monthly", title: "Collect and categorize 20+ papers in reference manager",   target: 20, unit: "papers",     xp_reward: 50 },
+  { node_title: "Hardware Prototyping",  scope: "monthly", title: "Complete one hardware milestone (schematic/BOM/PCB)",        target: 1,  unit: "milestone",  xp_reward: 50 },
+  { node_title: "Systems Engineering",   scope: "monthly", title: "Complete one simulation or firmware subsystem phase",      target: 1,  unit: "phase",      xp_reward: 50 },
+  { node_title: "Portfolio",             scope: "monthly", title: "Publish one complete project case study to portfolio site",target: 1,  unit: "case study", xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "monthly", title: "Verify 5 program deadlines and application requirements",  target: 5,  unit: "programs",   xp_reward: 50 },
+  { node_title: "Fitness",               scope: "monthly", title: "Track progressive overload across core lifts and movement",  target: 1,  unit: "milestone",  xp_reward: 50 },
+  { node_title: "Creative",              scope: "monthly", title: "Publish one long-form technical or creative piece",        target: 1,  unit: "post",       xp_reward: 50 },
+  { node_title: "Financial",             scope: "monthly", title: "Review monthly spending, savings rate, and grant options", target: 1,  unit: "review",     xp_reward: 50 },
+  { node_title: "Coursework",            scope: "monthly", title: "Complete all lab assignments and submissions on time",     target: 1,  unit: "month",      xp_reward: 50 },
 
   // ── QUARTERLY ────────────────────────────────────────────────────────────────
-  { node_title: "Survey Paper",     scope: "quarterly", title: "Complete full draft of DAB survey paper (Sections 1-6)", target: 1,  unit: "draft",      xp_reward: 50 },
-  { node_title: "CHAARG",           scope: "quarterly", title: "CHAARG-L PCB ordered and validated",                    target: 1,  unit: "milestone",  xp_reward: 50 },
-  { node_title: "Solar Scheduler",  scope: "quarterly", title: "Solar scheduler baseline data collection complete",      target: 1,  unit: "milestone",  xp_reward: 50 },
-  { node_title: "Portfolio",        scope: "quarterly", title: "3 case studies live on portfolio site",                  target: 3,  unit: "projects",   xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "quarterly", title: "Cold email 5 TU Delft/TU/e/Aalto faculty",              target: 5,  unit: "emails",     xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "quarterly", title: "Identify and apply to 2 relevant competitions",         target: 2,  unit: "entries",    xp_reward: 50 },
-  { node_title: "Fitness",          scope: "quarterly", title: "Establish consistent 4x/week workout habit",             target: 1,  unit: "habit",      xp_reward: 50 },
-  { node_title: "Creative",         scope: "quarterly", title: "Complete 3 Substack posts - find your writing voice",   target: 3,  unit: "posts",      xp_reward: 50 },
-  { node_title: "Financial",        scope: "quarterly", title: "Map full masters funding gap and scholarship options",   target: 1,  unit: "plan",       xp_reward: 50 },
+  { node_title: "Research Paper",        scope: "quarterly", title: "Complete full draft of research manuscript",             target: 1,  unit: "draft",      xp_reward: 50 },
+  { node_title: "Hardware Prototyping",  scope: "quarterly", title: "Fabricate and bench-validate revision 1 PCB",            target: 1,  unit: "milestone",  xp_reward: 50 },
+  { node_title: "Systems Engineering",   scope: "quarterly", title: "Complete baseline benchmark data collection",             target: 1,  unit: "milestone",  xp_reward: 50 },
+  { node_title: "Portfolio",             scope: "quarterly", title: "3 documented engineering case studies live on portfolio", target: 3,  unit: "projects",   xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "quarterly", title: "Send targeted research inquiry emails to 5 faculty leads", target: 5,  unit: "emails",     xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "quarterly", title: "Identify and apply to 2 relevant engineering grants",    target: 2,  unit: "entries",    xp_reward: 50 },
+  { node_title: "Fitness",               scope: "quarterly", title: "Establish consistent 4x/week training habit",            target: 1,  unit: "habit",      xp_reward: 50 },
+  { node_title: "Creative",              scope: "quarterly", title: "Complete 3 published writing or art pieces",             target: 3,  unit: "posts",      xp_reward: 50 },
+  { node_title: "Financial",             scope: "quarterly", title: "Map graduate funding plan and scholarship requirements", target: 1,  unit: "plan",       xp_reward: 50 },
 
   // ── YEARLY ───────────────────────────────────────────────────────────────────
-  { node_title: "Survey Paper",     scope: "yearly", title: "Submit DAB survey paper to IEEE Access or Energies",        target: 1,  unit: "submission",   xp_reward: 50 },
-  { node_title: "Solar Scheduler",  scope: "yearly", title: "Submit solar scheduler paper to IEEE conference",           target: 1,  unit: "submission",   xp_reward: 50 },
-  { node_title: "CHAARG",           scope: "yearly", title: "CHAARG-L fully documented and on portfolio site",           target: 1,  unit: "project",     xp_reward: 50 },
-  { node_title: "Portfolio",        scope: "yearly", title: "Portfolio fully populated - 4 real projects live",          target: 4,  unit: "projects",    xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "yearly", title: "Submit all 37 MSc applications by January 2027",           target: 37, unit: "applications", xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "yearly", title: "Retake IELTS - score 7.5 or above",                        target: 1,  unit: "test",        xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "yearly", title: "Obtain MOI certificate from university registrar",         target: 1,  unit: "document",    xp_reward: 50 },
-  { node_title: "MSc Applications", scope: "yearly", title: "Secure at least 2 strong recommendation letters",          target: 2,  unit: "letters",     xp_reward: 50 },
-  { node_title: "DAB Research",     scope: "yearly", title: "Make meaningful hardware contribution to DAB converter",    target: 1,  unit: "milestone",   xp_reward: 50 },
-  { node_title: "Fitness",          scope: "yearly", title: "Build foundation - consistent strength and movement habit", target: 1,  unit: "year",        xp_reward: 50 },
-  { node_title: "Creative",         scope: "yearly", title: "12 Substack posts - consistent voice established",         target: 12, unit: "posts",       xp_reward: 50 },
-  { node_title: "Financial",        scope: "yearly", title: "Apply to Swedish Institute Scholarship (opens Aug 2026)",  target: 1,  unit: "application", xp_reward: 50 },
+  { node_title: "Research Paper",        scope: "yearly", title: "Submit research manuscript to peer-reviewed venue",         target: 1,  unit: "submission",   xp_reward: 50 },
+  { node_title: "Systems Engineering",   scope: "yearly", title: "Submit applied systems paper or technical demo",           target: 1,  unit: "submission",   xp_reward: 50 },
+  { node_title: "Hardware Prototyping",  scope: "yearly", title: "Complete hardware build documented end-to-end",            target: 1,  unit: "project",      xp_reward: 50 },
+  { node_title: "Portfolio",             scope: "yearly", title: "Portfolio fully populated with 4 real engineering builds", target: 4,  unit: "projects",     xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "yearly", title: "Submit complete shortlist of graduate applications",       target: 8,  unit: "applications", xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "yearly", title: "Complete required language and standardized test scores",  target: 1,  unit: "milestone",    xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "yearly", title: "Obtain official transcripts and registrar documents",      target: 1,  unit: "document",     xp_reward: 50 },
+  { node_title: "Graduate Applications", scope: "yearly", title: "Secure at least 2 strong recommendation letters",          target: 2,  unit: "letters",      xp_reward: 50 },
+  { node_title: "Lab Research",          scope: "yearly", title: "Deliver validated experimental or simulation contribution",target: 1,  unit: "milestone",    xp_reward: 50 },
+  { node_title: "Fitness",               scope: "yearly", title: "Build consistent year-round strength and mobility base",   target: 1,  unit: "year",         xp_reward: 50 },
+  { node_title: "Creative",              scope: "yearly", title: "Complete 12 essays or creative artifacts for archive",     target: 12, unit: "posts",        xp_reward: 50 },
+  { node_title: "Financial",             scope: "yearly", title: "Submit primary merit scholarship and fellowship filings",  target: 2,  unit: "applications", xp_reward: 50 },
 
   // ── 5-YEAR ───────────────────────────────────────────────────────────────────
-  { node_title: "MSc Applications", scope: "5yr", title: "Complete MSc at a top European university",                    target: 1,   unit: "degree",      xp_reward: 750  },
-  { node_title: "CHAARG",           scope: "5yr", title: "CHAARG-P deployed as real product - first 100 units sold",    target: 100, unit: "units",       xp_reward: 1000 },
-  { node_title: "Solar Scheduler",  scope: "5yr", title: "Solar scheduler deployed in real off-grid community",         target: 1,   unit: "deployment",  xp_reward: 1000 },
-  { node_title: "Deskimon",         scope: "5yr", title: "Deskimon launched as a commercial product",                   target: 1,   unit: "launch",      xp_reward: 750  },
-  { node_title: "Financial",        scope: "5yr", title: "Generate first revenue from a product you built",             target: 1,   unit: "milestone",   xp_reward: 1000 },
-  { node_title: "Financial",        scope: "5yr", title: "Achieve financial independence - not dependent on salary",    target: 1,   unit: "milestone",   xp_reward: 1000 },
-  { node_title: "Creative",         scope: "5yr", title: "Establish a creative practice - art, writing, or both",       target: 1,   unit: "practice",    xp_reward: 500  },
-  { node_title: "Fitness",          scope: "5yr", title: "Achieve Athena physique benchmark - strong, capable, free",  target: 1,   unit: "milestone",   xp_reward: 750  },
-  { node_title: "Portfolio",        scope: "5yr", title: "Portfolio recognized - leads to speaking, collaboration, or press", target: 1, unit: "recognition", xp_reward: 750 },
+  { node_title: "Graduate Applications", scope: "5yr", title: "Complete specialized MSc or graduate engineering degree",      target: 1,   unit: "degree",      xp_reward: 750  },
+  { node_title: "Hardware Prototyping",  scope: "5yr", title: "Ship production hardware product - first 100 units deployed",  target: 100, unit: "units",       xp_reward: 1000 },
+  { node_title: "Systems Engineering",   scope: "5yr", title: "Deploy real-world energy or automation system in the field",   target: 1,   unit: "deployment",  xp_reward: 1000 },
+  { node_title: "Product Design",        scope: "5yr", title: "Launch an original human-centered hardware or software tool", target: 1,   unit: "launch",      xp_reward: 750  },
+  { node_title: "Financial",             scope: "5yr", title: "Generate first independent revenue from a shipped product",    target: 1,   unit: "milestone",   xp_reward: 1000 },
+  { node_title: "Financial",             scope: "5yr", title: "Build durable savings runway and financial autonomy",          target: 1,   unit: "milestone",   xp_reward: 1000 },
+  { node_title: "Creative",              scope: "5yr", title: "Maintain an ongoing creative practice across art or writing",  target: 1,   unit: "practice",    xp_reward: 500  },
+  { node_title: "Fitness",               scope: "5yr", title: "Sustain peak functional strength and athletic conditioning",   target: 1,   unit: "milestone",   xp_reward: 750  },
+  { node_title: "Portfolio",             scope: "5yr", title: "Engineering portfolio leads to speaking or lab collaboration", target: 1,   unit: "recognition", xp_reward: 750  },
 ];
 
 // ── Habits ────────────────────────────────────────────────────────────────────
@@ -132,19 +138,19 @@ export const DEFAULT_HABITS = [
 
 export const DEFAULT_FOCUS_ITEMS = [
   {
-    title: "DAB Survey Paper",
+    title: "Literature Survey & Research Paper",
     category: "research",
-    why_now: "June 2026 deadline is the single most important near-term milestone. A submitted paper changes the entire SOP narrative. Start literature search in Zotero this week.",
+    why_now: "Build a structured reference library in Zotero and draft the core methodology and comparison tables.",
   },
   {
-    title: "CHAARG-L PCB Schematic",
-    category: "hardware",
-    why_now: "Schematic started but not complete. PCB ordered = portfolio piece locked. This is the strongest technical project for IPD admission. Must be done before KGP internship starts.",
+    title: "Hardware Prototype & PCB Schematic",
+    category: "academic",
+    why_now: "Finalize schematic capture, footprints, and design-rule checks so the revision 1 board is ready for fabrication.",
   },
   {
-    title: "Concrete Speaker - Deploy to Portfolio Site",
+    title: "Engineering Portfolio Case Study",
     category: "portfolio",
-    why_now: "MDX file is written and sitting in outputs. Zero excuse. Deploy it today. Every day it isn't live is a wasted portfolio impression.",
+    why_now: "Document problem framing, design tradeoffs, schematics, and measured test outcomes into a clear public case study.",
   },
 ];
 
@@ -152,43 +158,31 @@ export const DEFAULT_FOCUS_ITEMS = [
 
 export const DEFAULT_BACKBURNER = [
   {
-    title: "Deskimon",
-    why_deferred: "Product concept locked and IP protected. Cannot split focus while CHAARG and paper are active. Will return after CHAARG-L is documented.",
+    title: "Open-Source Hardware Tooling",
+    why_deferred: "Keep primary sprint focused on active research writing and board bring-up before starting auxiliary utilities.",
     context_snapshot:
-      "Physical desk companion with built-in pomodoro timer. Tactile interaction mechanic. Identified as James Dyson Award 2026 candidate (deadline July 15). IPD-flavored project - strongest design-thinking portfolio piece once built. Do NOT share this concept publicly until filed or submitted.",
+      "Modular benchtop test harness and fixture documentation. Strong portfolio and community utility candidate once current prototype validation wraps.",
   },
   {
-    title: "Winter Internship Abroad",
-    why_deferred: "Applications open August-October 2026. No action needed until then. Council ruled it lower priority than paper and CHAARG for same time window.",
+    title: "Research Lab Visit & Fellowship Outreach",
+    why_deferred: "Defer outreach wave until at least one portfolio case study and draft manuscript abstract are ready to link.",
     context_snapshot:
-      "Targets: KAUST VSRP (USD 1,000/month, rolling), NUS IRIS Singapore, cold email TU Delft/TU/e faculty for December lab visit. Workation backup: Chiang Mai or Kuala Lumpur self-funded ~₹50k for 4 weeks. Primary motivation: get out of India, decompress, see a target school. Start applications August 2026.",
+      "Identify 5 aligned research groups working on power electronics, embedded systems, or sustainable product engineering. Prepare concise project summary and CV.",
   },
   {
-    title: "oikos International - Communications Role",
-    why_deferred: "Email drafted, not yet sent. Low urgency but high network value if it lands. Send when exams are over.",
+    title: "Long-Form Engineering Field Notes Series",
+    why_deferred: "Hold multi-part writing series until active lab experiments produce reproducible benchmarks.",
     context_snapshot:
-      "Impact Communications & Content Creator role, 3-5 hrs/week remote, info@oikos-international.org. Draft: introduce as an engineering student, link portfolio + Substack. Role requires design + storytelling. Fits creative identity. Keep only if it energizes - drop if it feels like obligation.",
-  },
-  {
-    title: "ME3+ / MESPOM Erasmus Mundus",
-    why_deferred: "Council revised their priority downward once entrepreneurship was weighted properly. Still valid applications but not where main SOP energy should go.",
-    context_snapshot:
-      "ME3+ (Management & Engineering of Environment & Energy) - full ride, EEE qualifies, best sustainability-policy fit. MESPOM - full ride, more policy-heavy, less technical. Both have Jan 2027 deadlines. Apply with template SOP adaptation, not bespoke effort. Primary energy goes to IPD, TU/e, Polimi, Wageningen.",
-  },
-  {
-    title: "UN Environmental Track & YPP Roadmap",
-    why_deferred: "Immediate focus is freelance work, European MSc applications (Jan 2027 deadline), and completing degree. Full YPP preparation and monitoring begins next semester.",
-    context_snapshot:
-      "Track annual participating country eligibility at careers.un.org/ypp (Development & Sustainability or IT/Engineering tracks). Complete UN CC:Learn core primer and openLCA modeling as portfolio proof. Target P-1/P-2 entry or UNV specialist roles post-Master's.",
-    revisit_after: "2027-02-15",
+      "Compile lab schematics, debugging lessons, and systems thinking essays into a coherent technical writing archive.",
+    revisit_after: futureIsoDate(90),
   },
 ];
 
 // ── Milestones ────────────────────────────────────────────────────────────────
 
 export const DEFAULT_MILESTONES = [
-  { title: 'Deploy first project to portfolio', deadline: '2026-08-01', status: 'upcoming', xp_reward: 150 },
-  { title: 'Submit application for masters', deadline: '2026-12-01', status: 'upcoming', xp_reward: 200 }
+  { title: 'Publish first engineering case study to portfolio', deadline: futureIsoDate(30), status: 'upcoming', xp_reward: 150 },
+  { title: 'Complete research manuscript or graduate application package', deadline: futureIsoDate(90), status: 'upcoming', xp_reward: 200 }
 ];
 
 // ── Curriculum ────────────────────────────────────────────────────────────────
@@ -198,13 +192,13 @@ export const DEFAULT_CURRICULUM = [
   {
     node_title: "Career",
     title: "PCB Design with KiCad",
-    description: "CHAARG-L and CHAARG-P board design fundamentals",
+    description: "Schematic capture, PCB layout, and manufacturing workflow fundamentals",
     topics: [
       "KiCad project setup and library management",
       "Schematic capture - components, nets, power symbols",
       "Footprint assignment and custom footprint creation",
       "PCB layout - placement, routing, design rules",
-      "BOM generation and JLCPCB ordering workflow",
+      "BOM generation and fabrication ordering workflow",
       "Design review checklist and documentation",
     ],
   },
@@ -215,50 +209,34 @@ export const DEFAULT_CURRICULUM = [
     topics: [
       "Case study structure - problem, process, outcome",
       "Technical photography and diagram creation",
-      "MDX/Next.js portfolio site architecture",
+      "Modern static portfolio site architecture",
       "Writing design rationale for non-technical readers",
-      "Deploying and maintaining portfolio on Vercel",
+      "Deploying and maintaining portfolio builds",
     ],
   },
   {
     node_title: "Career",
-    title: "MSc Application Strategy",
-    description: "Systematic approach to European MSc applications",
+    title: "Graduate Application Strategy",
+    description: "Systematic approach to MSc and research program applications",
     topics: [
-      "University shortlisting - IPD, TU/e, Polimi, Aalto, Wageningen",
+      "Program shortlisting - fit, curriculum, and funding",
       "SOP writing - narrative arc and differentiation",
       "Cold emailing faculty - template and tracking",
-      "Scholarship mapping - SI, Erasmus Mundus, Holland",
-      "IELTS prep strategy - 4-week front-loaded sprint (target 7.5+)",
+      "Scholarship mapping - merit and Erasmus Mundus options",
+      "Transcripts, MOI, and official document logistics",
       "Recommendation letter coordination",
-    ],
-  },
-  {
-    node_title: "Career",
-    title: "IELTS 2026 Preparation Sprint",
-    description: "4-Week front-loaded weekday-only IELTS prep (Official 2026 resources)",
-    topics: [
-      "ielts.org official free practice tests - IELTS Progress Check computer format practice",
-      "British Council Road to IELTS - official Reading/Listening/Writing samples",
-      "Cambridge IELTS books 17-19 - actual retired-question banks for authentic difficulty match",
-      "IELTS Liz (ieltsliz.com) - Writing Task 2 structure & Speaking Part 2/3 question banks",
-      "IDP IELTS Prepare app - free tier full-length timed mocks in computer-delivered interface",
-      "Week 1 (45 min/day): Diagnostic mock Mon (Cambridge 19) + targeted drilling Tue-Fri",
-      "Week 2 (30 min/day): Light drilling - alternate Reading/Writing & Listening/Speaking",
-      "Week 3 (25 min/day): Maintenance - 1 essay + 1 speaking recording/week",
-      "Week 4 (20-25 min/day): Full timed mock in IDP App + pre-booking review",
     ],
   },
   // ── ACADEMIC ──
   {
     node_title: "Academic",
-    title: "DAB Converter Fundamentals",
-    description: "Theory and hardware for survey paper + research",
+    title: "Power Electronics & Control Modeling",
+    description: "Converter topologies, simulation, and research writing workflow",
     topics: [
-      "DAB topology and operating principles",
-      "Phase-shift modulation strategies (SPS, EPS, DPS, TPS)",
+      "Isolated bidirectional converter topologies and operating modes",
+      "Phase-shift modulation strategies and efficiency tradeoffs",
       "Small-signal modeling and transfer functions",
-      "MATLAB/Simulink simulation of DAB converter",
+      "MATLAB/Simulink simulation and validation",
       "Literature survey methodology using Zotero",
       "IEEE paper writing format and LaTeX template",
     ],
@@ -266,21 +244,21 @@ export const DEFAULT_CURRICULUM = [
   {
     node_title: "Academic",
     title: "Semester Coursework",
-    description: "PSPS, MPMC, electives - protect CGPA 7.75+",
+    description: "Core engineering modules, laboratory work, and exam preparation",
     topics: [
-      "Power System Protection & Switchgear fundamentals",
-      "Microprocessor & Microcontroller lab experiments",
+      "Core power systems and control theory fundamentals",
+      "Microprocessor and embedded laboratory experiments",
       "Elective coursework and assignment tracking",
-      "Lab exam preparation and viva questions",
+      "Lab exam preparation and viva defense",
     ],
   },
   // ── SELF ──
   {
     node_title: "Self",
-    title: "Greek Commoner Workout System",
-    description: "Building the Athena physique - progressive overload",
+    title: "Strength & Conditioning System",
+    description: "Progressive overload, functional strength, and recovery",
     topics: [
-      "Resistance band selection and progression chart",
+      "Resistance selection and progression chart",
       "Full body compound movements - squats, rows, press",
       "Progressive overload tracking - reps, sets, resistance",
       "Protein target calculation and meal planning",
@@ -289,25 +267,25 @@ export const DEFAULT_CURRICULUM = [
   },
   {
     node_title: "Self",
-    title: "Creative Practice & Substack",
-    description: "Finding your writing and art voice",
+    title: "Creative Practice & Writing",
+    description: "Developing a disciplined writing and visual storytelling habit",
     topics: [
-      "Substack setup and publishing workflow",
-      "Finding your writing niche - engineering meets sustainability",
-      "Conservation art techniques and storytelling",
+      "Editorial setup and publishing workflow",
+      "Finding your writing voice - engineering meets sustainability",
+      "Technical illustration and storytelling craft",
       "Building a consistent creative schedule",
-      "Audience engagement and newsletter growth",
+      "Peer feedback and revision discipline",
     ],
   },
   {
     node_title: "Self",
     title: "Financial Independence Roadmap",
-    description: "Entrepreneurship-first path to FI",
+    description: "Budgeting, funding strategy, and sustainable autonomy",
     topics: [
       "Revenue model brainstorming - product vs service",
       "Scholarship and funding gap analysis",
       "Basic financial literacy - budgeting, saving rate",
-      "First product revenue strategy (CHAARG-P or Deskimon)",
+      "Independent product validation and launch strategy",
     ],
   },
 ];

@@ -52,7 +52,7 @@ async function main() {
   const warnings = [];
 
   // ---- Query 1: User Settings (for weight and protein targets) ----
-  let userWeight = 59.35; // Default fallback
+  let userWeight = 60.0; // Default fallback
   const { data: settingsData, error: settingsErr } = await supabase
     .from('user_settings')
     .select('*')
@@ -65,7 +65,7 @@ async function main() {
     if (settingsData[0].weight) {
       userWeight = parseFloat(settingsData[0].weight);
     } else {
-      warnings.push('user_settings.weight is null, using default 59.35 kg');
+      warnings.push('user_settings.weight is null, using default 60.0 kg');
     }
   }
 
@@ -77,7 +77,7 @@ async function main() {
     .from('tasks')
     .select('id, title, notes, deadline, quadrant, status, mental_load, estimated_minutes, time_estimate_minutes, parent_task_id, milestone_id, created_at, completion_dates, category')
     .eq('user_id', userId)
-    .in('status', ['inbox', 'active', 'scheduled'])
+    .in('status', ['inbox', 'active', 'in_progress', 'scheduled'])
     .order('deadline', { ascending: true, nullsFirst: false });
 
   if (e1) {
@@ -176,6 +176,32 @@ async function main() {
     warnings.push(`wins query error: ${e9.message}`);
   }
 
+  // ---- Query 11: Calendar Events (next 14 days) ----
+  const { data: calendarEvents, error: e10 } = await supabase
+    .from('calendar_events')
+    .select('id, gcal_event_id, summary, description, start_time, end_time, is_all_day, location, source, status, raw_payload')
+    .eq('user_id', userId)
+    .gte('end_time', `${auditDate}T00:00:00Z`)
+    .lte('start_time', `${fourteenDaysAhead}T23:59:59Z`)
+    .order('start_time', { ascending: true });
+
+  if (e10) {
+    warnings.push(`calendar_events query error: ${e10.message}`);
+  }
+
+  // ---- Query 12: Day State (next 14 days) ----
+  const { data: dayStates, error: e11 } = await supabase
+    .from('day_state')
+    .select('id, day, energy_tier, unwell, created_at, updated_at')
+    .eq('user_id', userId)
+    .gte('day', auditDate)
+    .lte('day', fourteenDaysAhead)
+    .order('day', { ascending: true });
+
+  if (e11) {
+    warnings.push(`day_state query error: ${e11.message}`);
+  }
+
   // ---- Task categorization ----
   const overdue = (pendingTasks || []).filter(t => t.deadline && t.deadline < auditDate);
   const todayTasks = (pendingTasks || []).filter(t => t.deadline === auditDate);
@@ -207,8 +233,8 @@ async function main() {
   const ratio14d = Math.round((dueIn14dMinutes / capacity14dMinutes) * 100) / 100;
 
   // ---- Milestone Pace Calculations (Next 90 Days) ----
-  const p0Keywords = ['delft', 'agri solar', 'vignesh', 'emc', 'converter', 'steps', 'erasmus', 'portfolio', 'van effen', 'wageningen', 'ssis'];
-  const p1Keywords = ['sweden', 'scholarship', 'polimi', 'politecnico', 'aalto', 'outreach'];
+  const p0Keywords = ['thesis', 'fellowship', 'scholarship', 'converter', 'emc', 'paper', 'survey', 'portfolio', 'outreach', 'supervisor', 'msc', 'agri solar'];
+  const p1Keywords = ['program', 'scholarship', 'grad', 'admission', 'outreach'];
 
   function assignPriority(title) {
     const lower = (title || '').toLowerCase();
@@ -392,7 +418,7 @@ async function main() {
     }
   }
 
-  // Also check tasks for CT2 / Economics exam mentions if not in milestones
+  // Also check tasks for exam mentions if not in milestones
   if (!nearestExam) {
     for (const t of pendingTasks || []) {
       const lower = (t.title || '').toLowerCase();
@@ -407,14 +433,6 @@ async function main() {
           break;
         }
       }
-    }
-  }
-
-  // Specific hardcoded context check for Economics CT2 on Oct 22
-  if (auditDate === '2026-10-21' || scoredDay === '2026-10-21') {
-    halveEffortBands = true;
-    if (!nearestExam) {
-      nearestExam = { title: 'Economics CT2', date: '2026-10-22', days_away: 1 };
     }
   }
 
@@ -505,6 +523,8 @@ async function main() {
       frozen_over_7d: frozenOver7d,
     },
     morning_briefs: morningBriefs || [],
+    calendar_events: calendarEvents || [],
+    day_state: dayStates || [],
     warnings,
   };
 

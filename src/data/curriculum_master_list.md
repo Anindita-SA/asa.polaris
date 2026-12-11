@@ -28,18 +28,13 @@ This document tracks the current active curriculums mapped out in Polaris.
 - Presentation and pitch (2h)
 
 ### MSc Application Strategy
-*Everything from program research to submitted application.* (30h total)
+*Everything from program research to submitted application.* (25h total)
 - **[NEXT]** Mapping programs - fit, requirements, funding (3h)
 - Statement of Purpose - structure (4h)
 - Writing a research proposal (3h)
 - CV for European MSc applications (2h)
 - Cold email strategy for faculty (2h)
-- IELTS preparation - test strategy (4h)
-  - [ ] [IELTS Mock Test 2026 January](https://ieltsonlinetests.com/collection/ielts-mock-test-2026-january)
-  - [ ] [IELTS Mock Test 2025 December](https://ieltsonlinetests.com/collection/ielts-mock-test-2025-december)
-  - [ ] [IELTS Mock Test 2025 November](https://ieltsonlinetests.com/collection/ielts-mock-test-2025-november)
-  - [ ] [IELTS Mock Test 2025 October](https://ieltsonlinetests.com/collection/ielts-mock-test-2025-october)
-- MOI and document logistics - NIT Trichy (2h)
+- Transcripts, MOI, and document logistics (2h)
 - Scholarship research and application (3h)
 - Interview preparation (2h)
 
@@ -166,7 +161,7 @@ This document tracks the current active curriculums mapped out in Polaris.
 - Introduction to kanji - radicals method (4h)
 
 ### Fitness, Nutrition & Physiology
-*The science behind the Greek goddess physique.* (35h total)
+*The science behind strength training, nutrition, and physiological resilience.* (35h total)
 - **[NEXT]** Muscle physiology - how hypertrophy works (3h)
 - Calisthenics programming - progressive overload (3h)
 - Macronutrient fundamentals (3h)

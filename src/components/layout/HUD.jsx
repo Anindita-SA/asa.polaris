@@ -7,10 +7,12 @@ import IOBalanceBar from '../widgets/IOBalanceBar'
 import StatsModal from '../modals/StatsModal'
 import SettingsPanel from '../panels/SettingsPanel'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus'
+import { useUserSettings } from '../../hooks/useUserSettings'
 
 const HUD = ({ activeView, setActiveView, rightPanelOpen, setRightPanelOpen }) => {
   const { profile, updateProfile, signOut } = useAuth()
   const { isOnline, pendingSyncCount } = useOnlineStatus()
+  const { featureFlags } = useUserSettings()
   const [editingAnchor, setEditingAnchor] = useState(false)
   const [editingChapter, setEditingChapter] = useState(false)
   const [anchorText, setAnchorText] = useState('')
@@ -27,7 +29,9 @@ const HUD = ({ activeView, setActiveView, rightPanelOpen, setRightPanelOpen }) =
       
       const { data: briefData } = await offlineSelect('morning_briefs', { user_id: profile.id, date: today });
       const brief = briefData?.[0];
-      if (!brief) alerts.push('Morning Brief Scout failed to run or has not run today.');
+      if (!featureFlags?.morning_brief_scout_paused && !brief) {
+        alerts.push('Morning Brief Scout failed to run or has not run today.');
+      }
 
       const yesterday = new Date();
       yesterday.setHours(yesterday.getHours() - 24);
@@ -39,7 +43,15 @@ const HUD = ({ activeView, setActiveView, rightPanelOpen, setRightPanelOpen }) =
       setSystemAlerts(alerts);
     };
     checkSystem();
-  }, [profile]);
+
+    window.addEventListener('polaris-morning-brief-updated', checkSystem);
+    window.addEventListener('polaris-tasks-changed', checkSystem);
+
+    return () => {
+      window.removeEventListener('polaris-morning-brief-updated', checkSystem);
+      window.removeEventListener('polaris-tasks-changed', checkSystem);
+    };
+  }, [profile, featureFlags?.morning_brief_scout_paused]);
 
   const xp = profile?.xp || 0
   const { current, next, progress } = getLevelInfo(xp)

@@ -3,6 +3,7 @@ import { offlineSelect, offlineUpdate } from '../lib/offlineApi'
 import { supabase } from '../lib/supabase'
 import db from '../lib/offlineStore'
 import { useAuth } from './useAuth'
+import { getStoredUserSettings, USER_SETTINGS_EVENT } from './useUserSettings'
 
 export function useMorningSequence() {
   const { user } = useAuth()
@@ -61,6 +62,37 @@ export function useMorningSequence() {
       }
     }
 
+    if (!brief || (!brief.seen && !hasNewsItem(brief.items))) {
+      let morningBriefPaused = getStoredUserSettings()?.featureFlags?.morning_brief_scout_paused === true
+      if (!morningBriefPaused && typeof navigator !== 'undefined' && navigator.onLine && typeof supabase?.from === 'function') {
+        try {
+          let settingsQuery = supabase
+            .from('user_settings')
+            .select('feature_flags')
+            .eq('user_id', user.id)
+          if (typeof settingsQuery?.limit === 'function') {
+            settingsQuery = settingsQuery.limit(1)
+          }
+          const { data: settingsRow } = await settingsQuery.maybeSingle()
+          if (settingsRow?.feature_flags?.morning_brief_scout_paused === true) {
+            morningBriefPaused = true
+          }
+        } catch (err) {
+          console.warn('Morning Sequence: Remote pause check failed:', err)
+        }
+      }
+
+      if (morningBriefPaused) {
+        if (brief) {
+          setBriefId(brief.id)
+          setBriefItems(brief.items || [])
+        }
+        setStage('brief')
+        console.log('Morning Sequence Stage:', 'brief (morning brief scout paused)')
+        return
+      }
+    }
+
     if (!brief) {
       setStage('loading')
       console.log('Morning Sequence Stage:', 'loading')
@@ -107,12 +139,14 @@ export function useMorningSequence() {
     window.addEventListener('polaris-morning-brief-updated', checkSequence)
     window.addEventListener('polaris-tasks-changed', handleUpdate)
     window.addEventListener('polaris-morning-brief-failed', handleFailed)
+    window.addEventListener(USER_SETTINGS_EVENT, checkSequence)
 
     return () => {
       clearTimeout(timer)
       window.removeEventListener('polaris-morning-brief-updated', checkSequence)
       window.removeEventListener('polaris-tasks-changed', handleUpdate)
       window.removeEventListener('polaris-morning-brief-failed', handleFailed)
+      window.removeEventListener(USER_SETTINGS_EVENT, checkSequence)
     }
   }, [checkSequence])
 

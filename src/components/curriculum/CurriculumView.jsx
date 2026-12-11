@@ -466,9 +466,10 @@ const CurriculumView = ({ curriculum, accentColor, onBack }) => {
   useEffect(() => { fetchData() }, [curriculum.id])
 
   const fetchData = async () => {
+    if (!user?.id) return
     const [topicRes, resourceRes] = await Promise.all([
-      offlineSelect('curriculum_topics', { curriculum_id: curriculum.id }),
-      offlineSelect('curriculum_resources', { curriculum_id: curriculum.id }),
+      offlineSelect('curriculum_topics', { curriculum_id: curriculum.id, user_id: user.id }),
+      offlineSelect('curriculum_resources', { curriculum_id: curriculum.id, user_id: user.id }),
     ])
     const sortedTopics = [...(topicRes.data || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
     const sortedResources = [...(resourceRes.data || [])].sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0))
@@ -524,7 +525,7 @@ const CurriculumView = ({ curriculum, accentColor, onBack }) => {
 
   const saveEditResource = async () => {
     if (!editingResource?.title?.trim() || !user?.id) return
-    await offlineUpdate('curriculum_resources', { id: editingResource.id }, {
+    await offlineUpdate('curriculum_resources', { id: editingResource.id, user_id: user.id }, {
         title: editingResource.title,
         author: editingResource.author,
         url: editingResource.url,

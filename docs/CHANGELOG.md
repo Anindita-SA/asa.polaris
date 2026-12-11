@@ -1,3 +1,100 @@
+## [2026-12-11] v1.2.92 - Pause Controls for Opportunity Scout & Morning Brief Scout
+- **Settings State & UI (`src/hooks/useUserSettings.js`, `src/components/panels/SettingsPanel.jsx`)**:
+  - Added `opportunity_scout_paused` and `morning_brief_scout_paused` boolean flags to `DEFAULT_FEATURE_FLAGS` and rendered a **Scout Controls** card in Settings -> Signals & Scout.
+  - Fixed React 18 batching race in `updateFeatureFlag` by computing `nextFlags` synchronously from `featureFlagsRef` + `localStorage` before `setFeatureFlags` and Supabase `upsert`, guarded `.limit(1)` on `fetchRemoteSettings`, and synced `resetSettings` defaults back to Supabase `user_settings`.
+- **Edge Functions (`supabase/functions/scout-opportunities/index.ts`, `supabase/functions/generate-morning-brief/index.ts`)**:
+  - Added `user_settings.feature_flags` pause checks gated on `!manual && !adminOverride` (`force: true` alone no longer bypasses pause), and updated `scout-opportunities` same-day deduplication to respect `force: true`.
+- **Client Hooks, HUD & Manual Triggers (`src/hooks/useMorningBrief.js`, `src/hooks/useMorningSequence.js`, `src/components/views/DayBriefView.jsx`, `src/components/panels/HardwareScoutPanel.jsx`, `src/components/layout/HUD.jsx`)**:
+  - Checked local and remote `morning_brief_scout_paused` on auto-runs in `useMorningBrief` while keeping `manual: true` working from `DayBriefView` (even when `briefItems.length === 0`) and `HardwareScoutPanel` (surfacing `data.skipped` notices).
+  - Updated `useMorningSequence` to transition immediately to `'brief'` when Morning Brief Scout is paused (avoiding the 12-second loading stall) and listen to `USER_SETTINGS_EVENT`.
+  - Updated `HUD.jsx` to suppress the missing-brief system alert when paused and react live to settings/brief updates.
+- **Local Scripts (`scripts/run_cloud_scouts.js`, `scripts/scout_opportunities.js`, `.gitignore`)**:
+  - Updated `run_cloud_scouts.js` to resolve `userId` via `resolveLockedUserId`, read `user_settings.feature_flags`, split `.last_scout_date` into independent `.last_opportunity_scout_date` and `.last_morning_brief_date` lockfiles (gitignored), and skip paused scouts unless `--force-admin` is passed.
+  - Updated `scout_opportunities.js` to exit early when `opportunity_scout_paused` is true unless `--force` or `--admin-override` is passed.
+- **Docs & Tests**:
+  - Updated `docs/DATABASE_SCHEMA.md`, `docs/features/morning_brief_scout.md`, `.agent/REGRESSION.md`, and Vitest suites (`useUserSettings.test.js`, `SettingsPanel.test.jsx`, `useMorningBrief.test.js`, `useMorningSequence.test.js`).
+
+## [2026-12-11] v1.2.91 - Browser-Only Local Audit Report Viewer (No Supabase Upload)
+- **AuditorPanel Local Report Wiring (`src/components/views/DayGuideView.jsx`)**:
+  - Fixed `probeLocalRunner()` key mismatch (`repData.report_markdown` from `scripts/local_runner.js` `/api/report`, which previously only checked `report`/`markdown`), auto-opening the report viewer when `docs/task_audit_report.md` is present.
+  - Added zero-server `Open Local Report (.md)` file picker + browser-only `localStorage` cache (`polaris_local_audit_report_v1`) and Clear button so `docs/task_audit_report.md` renders with structured markdown formatting in the Auditor tab without uploading to Supabase.
+  - Updated `src/components/views/DayGuideView.test.jsx` (`16/16` tests passing).
+
+## [2026-12-08] v1.2.90 - Local Agent Runner, Morning/EOD Popups, Locked Slot 1 & Phone Web Push
+- **Local Agent Runner (`scripts/local_runner.js`, `npm run agent:ui`)**:
+  - Added HTTP+SSE control plane strictly bound to `127.0.0.1:4177` with strict CORS (`localhost`, `127.0.0.1`, `https://anindita-sa.github.io`) and `Access-Control-Allow-Private-Network: true` for GitHub Pages HTTPS.
+  - Whitelisted `daily_audit`, `rate_workload`, and `full_pipeline` with single-flight `409` lock, `GET /api/status`, `GET /api/report`, SSE/JSON `POST /api/run`, and standalone dark-void HTML control panel (`scripts/local_runner.test.js`).
+- **Locked Slot 1 Audit & Deployment Alignment**:
+  - Updated `scripts/run_daily_audit.js` to query `daily_plan` slot 1 (`locked === true` or `source === 'manual'`) and pass `locked_slot1_task_id` into `auditData`.
+  - Updated `scripts/lib/audit_rubric.js` (`buildAuditPromptPayload`, `buildAuditPrompt`, `validateAndNormalizeLlmOutput`) to force `locked_slot1_task_id` as Primary 1 while aligning slots 2-3 to Two-Mode rules; updated `scripts/deploy_daily_objectives.js` to preserve locked/manual Slot 1 `task_id`.
+- **Morning Focus & EOD Check-in Popups**:
+  - Created `src/components/modals/MorningFocusPopup.jsx` (mode + anchor picker/creator, `day_state` + locked Slot 1 `daily_plan` upsert, 800ms local runner probe) and `src/components/modals/EodCheckinPopup.jsx` (Walk/Movement, habits via `habit_logs.date`, anchor done, tomorrow mode, missed meal batch logger).
+  - Updated `src/pages/Dashboard.jsx` (`?eod=1`, `?tab=fuel|fitness`, single ordered modal queue, `open-morning-focus`/`open-eod-checkin` events), `src/components/TodaysTasksShuffle.jsx` (header triggers), and `src/components/views/DayGuideView.jsx` (AuditorPanel Local Agent Runner SSE bar + report viewer).
+- **Phone Web Push & Schema Registration**:
+  - Registered `push_subscriptions` (`id, user_id, endpoint, p256dh, auth, created_at`) in `docs/DATABASE_SCHEMA.md`, `scripts/lib/db_schema.js`, and `scripts/lib/safe_supabase.js`.
+  - Added `src/hooks/useWebPush.js`, updated `src/sw.js` (`push` listener + scope-relative `notificationclick`), `src/hooks/useNotificationSettings.js` (meal reminder & EOD hour defaults), and `src/components/panels/SettingsPanel.jsx` ("Phone Web Push & Meal/EOD Reminders" card).
+
+## [2026-12-08] v1.2.89 - Calendar-Aware 14-Day Workload & Rhythm Engine + Two-Mode Hyperfocus
+- **Shared Workload & Rhythm Engine (`src/lib/workloadRhythm.js`)**:
+  - Created pure ESM engine shared by Node scripts and React UI: `DEFAULT_WAKING_WINDOW` (8:30-22:00 IST with 25m entry / 20m exit buffers), `classifyPillar`, `computeDayFreeWindows` (UTC-to-IST clipping, all-day/transparent/Polaris-subcalendar exclusion), `computeBurstAndMode` (120m/session pomodoro cap, ignoring `io_logs`, burst streak >= 2 / Low / Unwell switching), and `computeWorkload14Days` (`in_progress` support + 30m estimate fallback).
+- **Supabase Snapshot Schema (`public.workload_snapshots`)**:
+  - Added migration `supabase/migrations/20261208160000_create_workload_snapshots.sql` with RLS and explicit `GRANT SELECT, INSERT, UPDATE, DELETE` for `authenticated` and `service_role`; documented in `docs/DATABASE_SCHEMA.md` and registered in `scripts/lib/db_schema.js` and `scripts/lib/safe_supabase.js`.
+- **Two-Mode Audit, Deployment & iCal Snapshot Scripts**:
+  - Updated `scripts/audit_query.js` (`in_progress` tasks + 14d `calendar_events` & `day_state`), `scripts/lib/audit_rubric.js` (`determineDayMode`, Two-Mode Hyperfocus Anchor + 2 Low-load tasks vs Maintenance/Recovery 0 High-load cap), and `scripts/deploy_daily_objectives.js` (`mental_load` select, parent deadline protection via `collectTaskIdsToActivate`, stale slot skipping).
+  - Created `scripts/rate_workload.js` (optional private `GCAL_ICS_URLS` iCal parser + `calendar_events` merge, upserting `public.workload_snapshots`), added `npm run workload:rate`, wired `scripts/run_triage_wrapper.ps1`, and updated `.agent/rules/task-scheduling-discipline.md`.
+- **Operate Cockpit UI & GCal Subcalendar Sync**:
+  - Updated `src/hooks/useGoogleCalendarSync.js` (stale future event pruning, `createPolarisFocusBlock` targeting secondary `Polaris` subcalendar).
+  - Replaced `src/components/TodaysTasksShuffle.jsx` with Hyperfocus Anchor & Rhythm cockpit, `src/components/views/BlueprintView.jsx` with live 14-Day Workload & Rhythm Map, and `src/components/views/DayGuideView.jsx` AuditorPanel with Audit & Sustainability Pulse.
+
+## [2026-12-07] Generic Antigravity DB CLI Tools, Privacy Hygiene & Payload Stager
+- **Canonical Schema & Safe Client Alignment**:
+  - Created `scripts/lib/db_schema.js` exporting the full `SCHEMA_TABLES` / `ALL_DOWNLOADABLE_TABLES` registry synced with `docs/DATABASE_SCHEMA.md`, fail-closed `.user_id_lock` enforcement (`resolveLockedUserId`, `resolveEffectiveUserId`), strict table/column validators (`validateTableName`, `validateTableFields`), and zero em/en dash assertion helpers (`hasEmOrEnDash`, `assertNoDashesDeep`).
+  - Expanded `ALLOWED_TABLES` in `scripts/lib/safe_supabase.js` to cover all schema-documented tables (preserving `.delete()` block, read-mostly enforcement, and audit logging).
+- **Generic Antigravity DB CLI Tools**:
+  - Built `scripts/db_download.js` (`downloadTables`, `formatDownloadSummary`, `parseDownloadArgs`): read-only client (`createSafeClient('db_download.js', true, false)`), strict `.user_id_lock` / `_uid` scoping (`user_id` or `profiles.id`), `--tables`/`--all`, `--status`, `--out`, and `--compact`.
+  - Built `scripts/db_upsert.js` (`planDbUpsert`, `executeDbUpsert`, `assertDailyPrimaryDensity`): declarative idempotent upserter for `milestones`, `tasks` (pattern cleanups, `unparkUnmatched`, `parents`, staggered `children`, `upsert`), `curriculum_categories`, `curricula`, `curriculum_topics`, `curriculum_resources`, and `goals`, with `--dry-run`, schema validation, `user_id` lock enforcement, and Daily Primary Density Guard (`<= 3` primaries/day for dates `>= today`).
+- **Declarative Payload Conversion & PII/Target Scrubbing**:
+  - Converted the Dec 3 post-endsem sync dataset (23 milestones, 9 hyperfocus parent containers, 58 staggered children, Academic category, and `Reinforcement Learning & Research Methodology` curriculum with 10 topics + 5 resources) into gitignored declarative JSON (`scripts/db_post_endsem_2026_payload.json`; pending move to `../private_backups/` alongside retirement of the 7 one-off files).
+  - Updated `.gitignore` with `scripts/db_*_payload*.json` while keeping `scripts/db_download.js` and `scripts/db_upsert.js` tracked.
+  - Scrubbed stale hardcoded targets, personal dates, advisor/agency names, and `auth.uid()` values from `scripts/audit_query.js`, `scripts/task_triage.js` (line 891 category update), `scripts/lib/audit_rubric.js`, `scripts/run_daily_audit.test.js`, `docs/CHANGELOG.md`, and `docs/PROGRESS.md`.
+- **Verification**:
+  - Added `scripts/db_tools.test.js` (11 unit tests); all 6 script test suites pass (`84/84` tests). Schema drift check passed (0 errors, 0 warnings across 153 files); Vite production build passed (2839 modules, 35 SW precache entries / 1756.93 KiB); 0 em/en dashes across all edited/created files.
+
+## [2026-12-04] Local Ollama qwen3:4b Upgrade & Daily Audit Pipeline
+- **Local Model Upgrade (`qwen3:4b`)**:
+  - Removed legacy `qwen2.5:3b` and `qwen2.5:1.5b` models from local Ollama and pulled `qwen3:4b` (2.5 GB).
+  - Updated `scripts/lib/llm_utils.js`, `scripts/task_triage.js`, and `scripts/lib/task_intake_engine.js` to default to `process.env.OLLAMA_MODEL || 'qwen3:4b'` with `think: false`, `num_ctx: 8192`, `num_thread: 6`, `temperature: 0.2`, `120000` ms timeout, and optional JSON Schema `format` support.
+- **Automated Daily Task Audit Runner (Strictly Local)**:
+  - Created `scripts/lib/audit_rubric.js` implementing deterministic Rubric v2 scoring (no composite, no letter grade), `halve_effort_bands`, unlogged midpoints, blackout deductions, D2/D5 caps, `Output at cost`/`Overload` load-cap enforcement, `PROGRESS.md` trajectory parsing, strict JSON Schema with leading `reasoning` CoT field, `deploy_daily_objectives.js`-compatible rendering, and em/en dash scrubbing.
+  - Created `scripts/run_daily_audit.js` (strictly local `127.0.0.1:11434`, zero cloud fallback, `--report-only` and `--think` flags, 1 repair retry on invalid JSON, automatic `temp_audit_data.json` cleanup) and 11 unit tests in `scripts/run_daily_audit.test.js`.
+- **Automation Wrapper & Shortcuts**:
+  - Updated `scripts/run_triage_wrapper.ps1` to launch headless `ollama serve` at `BelowNormal` CPU priority and run `weekly_audit.js` -> `task_triage.js` -> `run_daily_audit.js` -> `run_cloud_scouts.js` in order (supports `-ForceAudit`, `-SkipAudit`).
+  - Added `"audit"` and `"audit:report"` scripts in `package.json` and updated `docs/ARCHITECTURE.md`.
+
+## [2026-12-03] v1.2.87 - Matrix Tab-Transition Fix, RL Curriculum Track & Post-Endsem Sync
+- **Matrix Tab-Transition Reliability Fix**:
+  - Removed `<AnimatePresence mode="wait">`, `<motion.div initial={{ opacity: 0 }}>`, and outer `<Suspense>` wrapper around sub-tabs in `src/components/views/DayGuideView.jsx`, statically importing `MatrixCanvasView` so `'spatial'` mounts synchronously while lazy sub-tabs (`TodaysTasksShuffle`, `BlueprintView`, `DayBriefView`) use isolated inner `<Suspense>` boundaries.
+  - Keyed `<ChunkErrorBoundary key={activeView}>` and `<Suspense key={activeView}>` in `src/pages/Dashboard.jsx` so chunk errors or pending suspense states never bleed into `day_guide`.
+  - Hardened `src/components/views/MatrixCanvasView.jsx` mobile flex sizing (`min-h-0 min-w-0` on canvas column, `max-h-[45vh] md:max-h-none` on expanded `<aside>`), filtered `polaris-tasks-changed` by `e?.detail?.table`, and replaced inline `Math.random()` render transitions with deterministic `getFloatDuration(id, base)`.
+  - Added 17 integration tests in `src/components/views/DayGuideView.test.jsx` (12) and `src/pages/Dashboard.test.jsx` (5).
+- **Curriculum Expansion**:
+  - Added `Reinforcement Learning & Research Methodology` track (`48h`, 10 topics, 5 resources) under `Academic` in `src/data/curriculumDefaults.js`.
+- **Post-Endsem Master's, FYP & Sem 8 Sync Tooling**:
+  - Fixed `faculty advisor` `milestone_id` propagation and tightened `mastersKeywords` exclusions in `scripts/nest_project_tasks.js`.
+  - Created idempotent `--dry-run`-first sync script `scripts/sync_post_endsem_2026.js` with built-in 3-primary/day density assertion, 23 active/cancelled/done milestones, 9 hyperfocus parent containers (4 Primary, 5 Secondary scheduled Feb+ for Matrix Protection), and 11 unit tests in `scripts/sync_post_endsem_2026.test.js`.
+
+## [2026-11-26] Canadian Thesis Master's Milestones Sync & RFC 5545 Calendar Export
+- **Canadian Master's Thesis Milestones (Supabase)**:
+  - Idempotently inserted 6 canonical Canadian Master's Thesis application milestones into `milestones` table for user `[user-id-locked]` (target Canadian thesis programs).
+  - Created parent container task "Canadian Thesis Master's Applications (Fall 2027)" in `tasks` with status `scheduled` and deadline `2026-12-15` (quadrant `important_not_urgent`, category `polaris`, mental load `medium`).
+  - Child application staging subtasks deferred to maintain Day Guide matrix protection and comply with the 3-primary daily task cap.
+- **RFC 5545 Google Calendar Export**:
+  - Re-exported `../Higher's application and Internship stuff/docs/application_deadlines.ics` with 40 milestones (120 VEVENT blocks: 40 deadlines, 40 7-day buffers, 40 14-day runways) and 280 VALARM popup reminder triggers.
+  - Verified strict RFC 5545 compliance, line folding (max 75 octets), and zero em/en dashes.
+- **Sync Tooling & Loader**:
+  - Created `scripts/sync_canadian_milestones.js` for safe idempotent synchronization.
+  - Created `scripts/lib/resolve_loader.js` for clean external script module resolution against Polaris dependencies.
+
 ## [2026-11-10] v1.2.86 - Secrets Hardening & Repository Isolation Architecture
 - **Masked Env Inspector Utility**:
   - Created `scripts/show_env.js` which parses `.env` files and displays variable names, character lengths, and the last 4 characters only (`NAME: [N chars] ...suffix`).
@@ -180,19 +277,19 @@
 
 ## [2026-11-05] v1.2.77 - Canadian Professor Outreach Pipeline Ingestion & Orbit Reach Out Sync
 - **Canadian Faculty Pipeline Ingestion (`outreach_targets`)**:
-  - Ingested 4 new Canadian professor targets from `docs/canadian_cold_email_drafts.md` into Supabase `outreach_targets` and `Masters_Tracker.xlsx`:
-    1. Dr. Martin Ordonez (University of British Columbia - ECE): Resonant converters, phase-shift modulation, and interleaved CLLC converters.
-    2. Dr. Majid Pahlevani (Queen's University - ECE): Bidirectional DC-DC converter with direct power transfer.
-    3. Dr. Luiz A. C. Lopes (Concordia University - ECE): Interlink converters and droop control for dual DC bus nanogrids.
-    4. Dr. Amy Bilton (University of Toronto - MIE): Passive Irrigation Controller System (PICS) and decentralized solar-water systems.
-  - Updated 4 existing McGill targets with verified publication hooks (2024 - 2026 literature):
-    - Dr. Xiaozhe Wang (McGill ECE): SINDy microgrid identification and frequency control.
-    - Dr. Shangpeng Sun (McGill Bioresource): Plant growth predictive modeling and sensor fusion.
-    - Prof. Mark Lefsrud (McGill Bioresource): Spectral optimization and amber LEDs in CEA.
-    - Prof. Geza Joos (McGill ECE): Preserved live `sent` status (sent 2026-11-05, follow-up due 2026-11-12) while synchronizing verified source papers and profile URLs.
+  - Ingested 4 new Canadian faculty targets from `docs/canadian_cold_email_drafts.md` into Supabase `outreach_targets` and `Masters_Tracker.xlsx`:
+    1. Faculty Target 1 (University of British Columbia - ECE): Resonant converters, phase-shift modulation, and interleaved CLLC converters.
+    2. Faculty Target 2 (Queen's University - ECE): Bidirectional DC-DC converter with direct power transfer.
+    3. Faculty Target 3 (Target Univ B - ECE): Interlink converters and droop control for dual DC bus nanogrids.
+    4. Faculty Target 4 (University of Toronto - MIE): Passive Irrigation Controller System (PICS) and decentralized solar-water systems.
+  - Updated 4 existing Target Univ A targets with verified publication hooks (2024 - 2026 literature):
+    - Target Univ A Target 1 (Target Univ ECE): SINDy microgrid identification and frequency control.
+    - Target Univ A Target 2 (Target Univ Bioresource): Plant growth predictive modeling and sensor fusion.
+    - Target Univ A Target 3 (Target Univ Bioresource): Spectral optimization and amber LEDs in CEA.
+    - Target Univ A Target 4 (Target Univ ECE): Preserved live `sent` status (sent 2026-11-05, follow-up due 2026-11-12) while synchronizing verified source papers and profile URLs.
   - Total outreach targets in Supabase expanded from 17 to 21, visible directly in the Orbit -> Outreach view (`ReachOutView.jsx`).
 - **Tracker Synchronization (`Masters_Tracker.xlsx`)**:
-  - Synchronized `Cold Mail Pipeline` sheet with all 4 new Canadian targets and updated sent/follow-up tracking for Prof. Geza Joos.
+  - Synchronized `Cold Mail Pipeline` sheet with all 4 new Canadian targets and updated sent/follow-up tracking for Target Univ A Target 4.
 - **Verification**:
   - All 46 vitest suites and 505 unit tests passing (100% pass rate).
   - Production PWA build clean (36 precache entries / 1,729.89 KiB).
@@ -209,11 +306,11 @@
   - Confirmed and preserved Outreach nesting inside Orbit (`FitnessBridge.jsx`), with `defaultSubTab` prop support and `localStorage` state persistence.
 - **Database Restorations (Supabase)**:
   - Restored `Posture check` recurring nudge in `nudges` table (`60m` interval, active).
-  - Restored 4 child subtasks under parent `b56671b3-5f1c-4ab9-9824-1ba10abbef66` (`Prof. S. Arul Daniel LOR draft final review & dispatch`):
-    1. Outline core academic strengths and courses taken under Prof. Daniel (10m, low load).
+  - Restored 4 child subtasks under parent `[redacted-uuid]` (`Faculty referee LOR draft final review & dispatch`):
+    1. Outline core academic strengths and courses taken under faculty referee (10m, low load).
     2. Draft 1-page LOR text detailing project contributions and academic standing (20m, medium load).
     3. Format on institutional letterhead template and verify contact info (10m, low load).
-    4. Transmit draft to Prof. S. Arul Daniel for review and endorsement (10m, low load).
+    4. Transmit draft to faculty referee for review and endorsement (10m, low load).
 - **Subtask Isolation in Daily Views (`src/components/widgets/DayPlanBoard.jsx`, `TodaysTasksShuffle.jsx`, `DayGuideView.jsx`)**:
   - Excluded leaf child subtasks (`parent_task_id != null`) from Quick Wins, TodaysTasksShuffle candidate pool, and AuditorPanel candidate pool, preventing backlog subtask flooding.
 - **Verification**:
@@ -224,23 +321,23 @@
 ## [2026-11-04] Daily Priorities Alignment & Quick Wins Deployment
 - **Daily Priorities Reconciliation (Today: Wednesday, Nov 4, 2026)**:
   - Reconciled today's 3 primary tasks in Supabase:
-    - Primary 1 (P0): `Draft 1-page conducted EMI paper proposal & scope pitch for Dr. Vignesh` (`e6418e42-782f-4676-a25a-3c1d256e48f6`, 30m, Medium load, `urgent_important`, deadline `2026-11-04`).
-    - Primary 2 (P0 Core Focus): `Integrate 50-ohm LISN blocks & parasitical coupling into DAB Simulink model` (`d0e76b41-4edf-425c-8f9b-a51d36f379ed`, 120m, High load, `urgent_important`, deadline `2026-11-04`).
-    - Primary 3 (P0): Created and scheduled `Prof. S. Arul Daniel LOR draft final review & dispatch` (`b56671b3-5f1c-4ab9-9824-1ba10abbef66`, 30m, Medium load, `urgent_important`, deadline `2026-11-04`).
+    - Primary 1 (P0): `Draft 1-page conducted EMI paper proposal & scope pitch for faculty advisor` (`[redacted-uuid]`, 30m, Medium load, `urgent_important`, deadline `2026-11-04`).
+    - Primary 2 (P0 Core Focus): `Integrate 50-ohm LISN blocks & parasitical coupling into DAB Simulink model` (`[redacted-uuid]`, 120m, High load, `urgent_important`, deadline `2026-11-04`).
+    - Primary 3 (P0): Created and scheduled `Faculty referee LOR draft final review & dispatch` (`[redacted-uuid]`, 30m, Medium load, `urgent_important`, deadline `2026-11-04`).
   - Deployed today's 2 Quick Wins into active state with deadline `2026-11-04` (< 10 min each):
-    - Quick Win 1: `Prof. Geza Joos (McGill Univ. (ECE))` (`b5d29dc6-25a6-4cbd-a1da-dc0784a48882`, 10m, Low load, `important_not_urgent`).
-    - Quick Win 2: `Dr. Philip Sandwell (Imperial College London (Energy Futures Lab))` (`8c257277-d54c-4444-b306-a80c3f772eb3`, 10m, Low load, `important_not_urgent`).
-    - Set outreach wave parent container (`ab025708-ca89-40d8-a088-b76383f1bce6`) deadline to null to strictly protect the 3-primary daily cap rule.
+    - Quick Win 1: `Faculty target (Target Univ (ECE))` (`[redacted-uuid]`, 10m, Low load, `important_not_urgent`).
+    - Quick Win 2: `Faculty target (Imperial College London (Energy Futures Lab))` (`[redacted-uuid]`, 10m, Low load, `important_not_urgent`).
+    - Set outreach wave parent container (`[redacted-uuid]`) deadline to null to strictly protect the 3-primary daily cap rule.
   - Parked domestic chore remnants:
-    - `Sort the documents on your cupboard (throw the unimportant ones)` (`395ee464-3cb1-4088-a7fc-54ecc97ae8bb`) set to `category: 'domestic'`, `deadline: null`, `quadrant: null`.
-    - Retired stale `2026-11-03` cupboard plan row (`c8055491-493b-433c-b8ed-b4a70004a0a2`) to status `skipped`.
+    - `Sort the documents on your cupboard (throw the unimportant ones)` (`[redacted-uuid]`) set to `category: 'domestic'`, `deadline: null`, `quadrant: null`.
+    - Retired stale `2026-11-03` cupboard plan row (`[redacted-uuid]`) to status `skipped`.
   - Created `daily_plan` and `daily_plan_items` for `plan_date = '2026-11-04'`:
-    - Slot 1 (Anchor): Dr. Vignesh Conducted EMI Paper parent (`8255fd8b-...`, 10 target boxes / 150m), holding Proposal (30m) and LISN Simulink (120m).
-    - Slot 2 (Support): Prof. S. Arul Daniel LOR dispatch (`b56671b3-...`, 2 target boxes / 30m).
-    - Slot 3 (Support): Canadian & UK Outreach Wave parent (`ab025708-...`, 2 target boxes / 20m), holding Geza Joos (10m) and Philip Sandwell (10m).
+    - Slot 1 (Anchor): Faculty advisor Conducted EMI Paper parent (`8255fd8b-...`, 10 target boxes / 150m), holding Proposal (30m) and LISN Simulink (120m).
+    - Slot 2 (Support): Faculty referee LOR dispatch (`b56671b3-...`, 2 target boxes / 30m).
+    - Slot 3 (Support): Canadian & UK Outreach Wave parent (`ab025708-...`, 2 target boxes / 20m), holding 2 faculty targets (10m each).
 - **Domain Module Updates (`src/lib/agendaPrioritizer.js`, `src/lib/dayPlanCreator.js`)**:
-  - Updated `DEFAULT_AUDIT_PRIMARIES` to match today's agreed canonical targets: Proposal, LISN Simulink, Arul Daniel LOR dispatch.
-  - Removed outdated `sketch` keyword matching from `getAuditRank`, replacing with conducted EMI / LISN / Vignesh proposal / Simulink simulation, Arul Daniel LOR review/dispatch, and engineering case studies.
+  - Updated `DEFAULT_AUDIT_PRIMARIES` to match today's agreed canonical targets: Proposal, LISN Simulink, faculty referee LOR dispatch.
+  - Removed outdated `sketch` keyword matching from `getAuditRank`, replacing with conducted EMI / LISN / research proposal / Simulink simulation, faculty referee LOR review/dispatch, and engineering case studies.
   - Added domestic chore guard to `filterEligibleCandidates` in `src/lib/dayPlanCreator.js` (`task.category === 'domestic' || task.category === 'chores'`) to prevent domestic chores from auto-populating daily plan slots.
 - **Test Suite Updates**:
   - Updated `src/lib/agendaPrioritizer.test.js` and `src/components/widgets/TodayAgendaWidget.test.jsx` to test and assert the new canonical targets.
@@ -248,16 +345,16 @@
 
 ## [2026-11-04] Database & Strategy Alignment Reconciliation
 - **Database & Strategy Alignment**:
-  - Reconciled Supabase `milestones` table: rescheduled `Conducted EMI/EMC Filter Design & Simulation Study (Dr. Vignesh Kumar)` to `2026-11-10` in progress, `Portfolio Site: Replace Placeholders with Real Engineering Projects` to `2026-11-15` in progress, and `Agri Solar Energy Survey Paper (Collaboration & Synthesis)` to `2026-11-20` in progress.
+  - Reconciled Supabase `milestones` table: rescheduled `Conducted EMI/EMC Filter Design & Simulation Study (faculty advisor)` to `2026-11-10` in progress, `Portfolio Site: Replace Placeholders with Real Engineering Projects` to `2026-11-15` in progress, and `Agri Solar Energy Survey Paper (Collaboration & Synthesis)` to `2026-11-20` in progress.
   - Cancelled duplicate `EMI / Power Converter Research Placement` and dropped `Aalto University CoID & Finland Scholarship Cutoff`.
-  - Updated notes and titles for `Politecnico di Milano 1st Call - MSc Electrical Engineering`, `TU Delft General Non-Scholarship Cutoff (MSc EE Power Track)`, `Wageningen University Excellence Scholarship (MSc Biosystems Engineering)`, and `Erasmus Mundus SSIs Application Cutoff` to reflect Core P0 status and technical engineering tracks.
-  - Re-scoped all 5 Dr. Vignesh paper subtasks under parent `8255fd8b-977a-40d3-90ea-2cbe750b5d87` to the Conducted EMI/EMC workflow: 1-page proposal pitch, 50-ohm LISN modeling, CM/DM noise separation (150kHz - 30MHz), CISPR Class B limit verification, and manuscript drafting.
+  - Updated notes and titles for `Target MSc Program 1`, `Target MSc Program Cutoff`, `Target MSc University Excellence Scholarship (MSc Biosystems Engineering)`, and `Fellowship MSc SSIs Application Cutoff` to reflect Core P0 status and technical engineering tracks.
+  - Re-scoped all 5 faculty advisor paper subtasks under parent `[redacted-uuid]` to the Conducted EMI/EMC workflow: 1-page proposal pitch, 50-ohm LISN modeling, CM/DM noise separation (150kHz - 30MHz), CISPR Class B limit verification, and manuscript drafting.
   - Purged obsolete IPD sketching intensive tasks and faculty outreach, updating portfolio tasks to engineering case studies (CHAARG, Concrete Speaker, Deskimon, Polaris).
   - Cleared overdue task debt from 29 down to 0: parked domestic chores, removed artificial daily deadlines on individual outreach tasks, completed finished feature tasks, and staggered active academic deadlines.
   - Backfilled `tasks.milestone_id` across 49 parent and child tasks to link daily execution directly to long-term admission and research deadlines.
 - **Audit & Nesting Script Enhancements**:
-  - `scripts/audit_query.js`: Added `'wageningen'` and `'ssis'` to `p0Keywords`, added `'politecnico'` to `p1Keywords`, and added `m.status !== 'cancelled'` filter to exclude dropped milestones from the 90-day pace calculation.
-  - `scripts/nest_project_tasks.js`: Updated canonical parent matching titles for CHAARG hardware/documentation and Dr. Vignesh paper, eliminating mock duplicate parent creation and self-reparenting.
+  - `scripts/audit_query.js`: Added `'Target MSc'` and `'ssis'` to `p0Keywords`, added `'politecnico'` to `p1Keywords`, and added `m.status !== 'cancelled'` filter to exclude dropped milestones from the 90-day pace calculation.
+  - `scripts/nest_project_tasks.js`: Updated canonical parent matching titles for CHAARG hardware/documentation and faculty advisor paper, eliminating mock duplicate parent creation and self-reparenting.
 - **Verification**:
   - 46 test suites and 503 unit tests passing in vitest (100% pass rate); clean Vite PWA production build in 9.69s (37 precache entries / 1,727.66 KiB); 0 em dashes, 0 en dashes.
 
@@ -563,7 +660,7 @@
 ## [2026-10-30] Sprint A: Day Guide Fixes, Status Constraint Expansion, Position Backfill (v1.2.60)
 - **Status Constraint & Ghost Task Archival (supabase/migrations/20261030194500_sprint_a_day_guide_fixes.sql)**:
   - Extended PostgreSQL tasks_status_check constraint to include 'archived' status alongside inbox, active, in_progress, scheduled, done.
-  - Safely archived IELTS ghost subtasks (28129e68-3cc0-45e1-bf99-218a1264ec0c and 54f027fa-e5b9-46ab-b8d1-ee2b433ed5f2), leaving completed parent task and sibling tasks untouched.
+  - Safely archived IELTS ghost subtasks ([redacted-uuid] and [redacted-uuid]), leaving completed parent task and sibling tasks untouched.
   - Backfilled tasks.position (1 to 12) for child subtasks of Agri Solar Energy Survey Paper in canonical sequence.
   - Synchronized estimated_minutes from time_estimate_minutes where null.
 - **Recurring Task Expiry Guard (src/hooks/useRecurringTasks.js)**:
@@ -629,7 +726,7 @@
   - Added dedicated visual progress bar directly on parent task cards (task.subtasks_total > 0), 28px wide with solid amber-400 fill (or emerald-400 when 100% complete) reflecting subtasks_completed / subtasks_total ratio.
   - Maintained parent badge with exact completion ratio and subtask progress bar.
 - **Daily Task Audit Alignment**:
-  - Implemented default auto-alignment prioritizing Daily Task Audit P0 primaries: "Portfolio: Replace AI Product Sketches with Real ID Sketches", "Agri Solar Survey Paper: Phase 2 (Reading & Synthesis)", and "DAB Converter & Power Electronics EMC Research (Dr. Vignesh Kumar)" over random routine tasks due today.
+  - Implemented default auto-alignment prioritizing Daily Task Audit P0 primaries: "Portfolio: Replace AI Product Sketches with Real ID Sketches", "Agri Solar Survey Paper: Phase 2 (Reading & Synthesis)", and "DAB Converter & Power Electronics EMC Research (faculty advisor)" over random routine tasks due today.
   - Recognized overdue P0/critical tasks so they are not displaced by tasks due today.
   - Added "Align Audit" button with Target icon in widget header to match and prioritize Daily Task Audit primaries and persist order to localStorage (polaris_today_order_<date>).
   - Supported custom directives loaded from localStorage under polaris_audit_directives_<date>.
@@ -797,7 +894,7 @@
 - **Test Bench & Quality Gates**: All 27 test files (302 tests) passing with 100% success rate. 0 CSS gradients, 0 em dashes, 0 en dashes.
 
 ## [2026-10-13] Opportunity Scout Overhaul, Database Curation & Pipeline Healing (v1.2.48)
-- **Expandable Structured Summaries in Scout UI**: Replaced the sparse 3-word "Offered" text with rich, structured summaries in `HardwareScoutPanel.jsx`. Displays a 2-line teaser by default, expanding via chevron toggle into four dedicated sections: (1) Program Overview and Scope, (2) Strategic Fit & Eligibility (explicitly confirming Bangladeshi nationality, EEE undergrad, and Indian student visa constraints), (3) What's Offered (funding, stipend, perks), and (4) Application Draft with a one-click clipboard copy button.
+- **Expandable Structured Summaries in Scout UI**: Replaced the sparse 3-word "Offered" text with rich, structured summaries in `HardwareScoutPanel.jsx`. Displays a 2-line teaser by default, expanding via chevron toggle into four dedicated sections: (1) Program Overview and Scope, (2) Strategic Fit & Eligibility (explicitly confirming international applicant and visa constraints), (3) What's Offered (funding, stipend, perks), and (4) Application Draft with a one-click clipboard copy button.
 - **Enhanced Edit Form for All 9 Fields**: Added complete edit mode support in `HardwareScoutPanel.jsx` for `title`, `url`, `deadline`, `effort`, `project_fit`, `what_offered`, `profile_match`, `acceptance_chance`, and `application_draft`, with atomic `offlineUpdate` synchronization.
 - **High-Information Compact Day Brief Cards**: Overhauled opportunity rendering in `DayBriefView.jsx` with an auto-extracted 2-sentence summary, 6 metadata badges (Source, Effort, Deadline, Match %, Selection Probability, Archived), and fast action buttons (Star toggle, Flag to Apply task creation, and Dismiss feedback modal).
 - **Automated Scout Stagnation Root Cause Remediation**:
@@ -805,12 +902,12 @@
   - Replaced non-existent Gemini model IDs (`gemini-3.7-flash` and `gemini-3.5-flash`) with active models (`gemini-2.5-flash` and `gemini-1.5-flash`) across `scripts/lib/llm_utils.js` and `supabase/functions/_shared/llm_utils.ts`.
   - Hardened edge function service role authentication by checking `token === serviceRoleKey` directly and verifying user caller tokens via `auth.getUser()`, removing unverified base64 role parsing.
   - Secured API key transmission by sending `x-goog-api-key` in HTTP headers instead of exposing keys in URL query parameters.
-- **Database Curation & Side Quest Seeding**: Executed `scripts/curate_opportunities.js` against Supabase. Purged 13 noisy aggregator listicles, enriched 8 active opportunities with structured summaries and fit rationales, and seeded 5 top vetted opportunities from Side Quests and Master Strategy (Erasmus Mundus STEPS Full-Ride, Knight Center Data Investigation Certifications, TU Delft Justus & Louise van Effen Scholarship, Politecnico di Milano Merit Scholarship, EarthRanger Conservation Tech Award). Database now maintains 14 high-signal `new` opportunities and 1 `applied` opportunity.
+- **Database Curation & Side Quest Seeding**: Executed `scripts/curate_opportunities.js` against Supabase. Purged 13 noisy aggregator listicles, enriched 8 active opportunities with structured summaries and fit rationales, and seeded 5 top vetted opportunities from Side Quests and Master Strategy (Fellowship MSc STEPS Full-Ride, Knight Center Data Investigation Certifications, Target MSc Scholarship, Target MSc Institute Merit Scholarship, EarthRanger Conservation Tech Award). Database now maintains 14 high-signal `new` opportunities and 1 `applied` opportunity.
 - **Scheduled GitHub Actions Workflow**: Created `.github/workflows/scout_opportunities.yml` with daily cron execution at 01:00 UTC (06:30 IST) and manual `workflow_dispatch` trigger.
 - **Test Bench & Quality Gates**: All 27 test files (292 tests) passing with 100% success rate. Verified clean Vite production build with service worker precache updated (38 entries / 1514.72 KiB). 0 CSS gradients, 0 em dashes, 0 en dashes.
 
-## [2026-10-12] E-Summit '26 IIT Bombay Reminder & Calendar Integration (v1.2.47)
-- **E-Summit '26 Milestone**: Added milestone "E-Summit '26 (IIT Bombay)" scheduled for 2026-12-12 (XP: 100) covering the annual entrepreneurship summit hosted by E-Cell IIT Bombay on December 12-13, 2026.
+## [2026-10-12] E-Summit '26 target institute Reminder & Calendar Integration (v1.2.47)
+- **E-Summit '26 Milestone**: Added milestone "E-Summit '26 (target institute)" scheduled for 2026-12-12 (XP: 100) covering the annual entrepreneurship summit hosted by E-Cell target institute on December 12-13, 2026.
 - **Preparatory & Attendance Tasks**: Created 2 scheduled tasks linked to the milestone with matrix protection compliance: a registration and pass logistics check on 2026-11-28 (2 weeks prior), and summit attendance on 2026-12-12.
 - **Calendar Event & ICS Sync**: Added confirmed event to `calendar_events` table in Supabase and synchronized the `VEVENT` entry in `docs/Masters_Timeline_Sync.ics` for Google Calendar and device integration.
 - **Security Allowlist Extension**: Added `calendar_events` to `ALLOWED_TABLES` in `scripts/lib/safe_supabase.js`.
@@ -829,15 +926,15 @@
 
 ## [2026-10-11] Ground-Truth Reality Blueprint Sub-Tab & Milestone Countdown Deck (v1.2.45)
 - **Ground-Truth Reality Blueprint**: Implemented a dedicated `BLUEPRINT` sub-tab inside `DayGuideView.jsx` displaying the 12-day Ground-Truth Reality schedule (Oct 11 to Oct 22, 2026) in an interactive glassmorphic UI. Features real-life reality context, single primary focus, and secondary support tasks per day.
-- **Milestone Countdown Deck**: Added milestone countdown indicators for Robotics CT (Oct 13), BMS CT (Oct 15), Sweden Portal & Durga Puja (Oct 16), NPTEL IoT Exam (Oct 17), and Economics CT2 (Oct 22).
+- **Milestone Countdown Deck**: Added milestone countdown indicators for Course CT1 (Oct 13), Course CT2 (Oct 15), Sweden Portal & Durga Puja (Oct 16), NPTEL IoT Exam (Oct 17), and Course CT3 (Oct 22).
 - **Task Cap Discipline**: Enforces the 1-primary-task-per-day scheduling cap with interactive completion checkboxes persisted in localStorage (`polaris_blueprint_done_${id}`).
 - **Filters & Highlights**: Integrated "All Days" and "Exams Only" filter pills, with prominent amber highlight and status beacon on today's card (Sun Oct 11).
 - **Test Bench & Quality Gates**: Added `src/components/views/BlueprintView.test.jsx`. Verified all 27 test files (292 unit tests) passing with 100% success rate and clean production build with PWA service worker precache updated (38 entries).
 
 ## [2026-10-11] Dedicated Outreach Tab & Task Pipeline Realignment (v1.2.44)
 - **Dedicated Outreach Navigation Tab**: Promoted the academic and faculty outreach console (`ReachOutView.jsx`) to a first-class navigation view (`Outreach`) across `src/components/layout/BottomNav.jsx` and `src/components/layout/HUD.jsx`, lazy-loaded in `src/pages/Dashboard.jsx`. Outfitted with full-height responsive scroll containment (`h-full overflow-y-auto p-4 sm:p-6`) for mobile and desktop viewports.
-- **Reading Habit Deferral**: Deactivated recurring task template `c95f2736-8558-4792-b33b-7ca67c97e7d6` (`Read 10 pages a day`) and deferred active task `d2e2bb85-237e-4a64-ac5c-057d46f2f4a4` with null deadline and null quadrant to reflect consistent reading of Substack articles without cluttering active planning queues.
-- **Cold Email Batch Activation**: Rescheduled and activated task `34ed0042-ed4f-4bb4-9b6b-9a998f408cbb` (`Send Weekly Cold Email Batch`) for immediate execution on 2026-10-11 with target drafts prepared for review.
+- **Reading Habit Deferral**: Deactivated recurring task template `[redacted-uuid]` (`Read 10 pages a day`) and deferred active task `[redacted-uuid]` with null deadline and null quadrant to reflect consistent reading of Substack articles without cluttering active planning queues.
+- **Cold Email Batch Activation**: Rescheduled and activated task `[redacted-uuid]` (`Send Weekly Cold Email Batch`) for immediate execution on 2026-10-11 with target drafts prepared for review.
 - **Service Worker Version Bump**: Bumped application release to `v1.2.44` in `package.json` for seamless client PWA service worker refresh.
 - **Quality Gates & Tests**: Verified 26 test suites (286 unit tests) passing cleanly with zero build errors in Vite production bundle.
 
@@ -866,7 +963,7 @@
 ## [2026-10-08] Task Intake Engine, Matrix Overlook Hardening & Local Qwen 3B (v1.2.38)
 - **Today's Scheduled Tasks Fix**: Updated `useWSJFScore.js` to score and surface all non-done tasks (`status !== 'done'`), ensuring tasks with `status: 'scheduled'` and `'in_progress'` appear in Today's Tasks Shuffle and Day Guide instead of showing an empty queue.
 - **GitHub Actions Autorun Decommission**: Switched `.github/workflows/deploy.yml` and `health_check.yml` to `on: workflow_dispatch` only, eliminating automated cloud runs and failure notification emails on git push.
-- **Milestone Realignment & Biweekly Re-anchoring**: Purged the obsolete SISGP milestone (blocked by 3,000-hr experience requirement), inserted Dr. Vignesh Kumar's DAB Converter & EMC research milestone in Supabase, and scheduled a biweekly life-strategy re-anchoring task for Oct 18.
+- **Milestone Realignment & Biweekly Re-anchoring**: Purged the obsolete SISGP milestone (blocked by 3,000-hr experience requirement), inserted faculty advisor's DAB Converter & EMC research milestone in Supabase, and scheduled a biweekly life-strategy re-anchoring task for Oct 18.
 - **ADHD-Friendly Assistant Persona**: Updated `task_intake_engine.js` with an ADHD-friendly persona prioritizing low activation energy micro-steps, strictly 1-2 next physical actions per milestone, and anti-corporate practical DIY engineering focus.
 - **Local LLM Model Upgrade**: Upgraded local Ollama execution in `scripts/task_triage.js` and `scripts/lib/llm_utils.js` from `qwen2.5:1.5b` to `qwen2.5:3b`, fitting 100% within the dedicated 4 GB VRAM of the NVIDIA RTX 3050 Laptop GPU for enhanced JSON schema adherence.
 - **Deep Task Intake Engine**: Built `scripts/lib/task_intake_engine.js` (`runTaskIntake`) to query upcoming milestones alongside active parent sprint projects, enforce required `parent_task_id` and `milestone_id` schema properties, and atomically insert child subtasks without stripping foreign keys.
@@ -920,7 +1017,7 @@ otes field.
 - **Component Offline Migration**: Deeply refactored \TopicCard\, \PlayView\, \CurriculumView\, \useGoogleCalendarSync\, and \useAuth\ to route all database mutations through the \offlineApi\ instead of direct Supabase calls, closing multiple critical offline data-loss vectors.
 - **PracticeScoreTracker Integrity Fix**: Removed the string-based ID from offline payloads (letting Supabase generate the UUID) to prevent queue-blocking type mismatch errors. Rewrote default data seeding and legacy migrations to utilize \offlineInsert\ and query the remote backend directly to prevent unbounded duplicate defaults across new devices.
 - **IELTS Script Lockdown**: Surgically dismantled the aggressive loose-task deletion and title-clobbering logic in \
-est_ielts_tasks.js\. The script now respects user-customized child task titles and leaves all other 'IELTS' tasks strictly alone. Additionally implemented a date-gate so the script gracefully retires after October 3, 2026.
+est_ielts_tasks.js\. The script now respects user-customized child task titles and leaves all other 'IELTS' tasks strictly alone. Additionally implemented a date-gate so the script gracefully retires after test date.
 - **AI Duplicate Generation Fixed**: Added IELTS exclusion filters to \weekly_audit.js\ and \side_quests.js\ so they stop feeding generic AI-generated IELTS tasks into the inbox, successfully terminating the endless creation/destruction cycle between the background scripts.
 
 ## [2026-09-26] Gated AI Task Refinement and Offline Practice Score Sync (v1.2.27)
@@ -963,7 +1060,7 @@ est_ielts_tasks.js to omit the 'active' status flag for canonical parent and chi
 - **Hostel Mess Dining & Meal Cost Check Deprecation**: Removed the meal cost anomaly check from both heuristic and AI routines in `scripts/weekly_audit.js`. Meals logged without individual prices (e.g., student hostel mess covered by semester fees) no longer trigger false-alarm audit tasks.
 - **Polaris Dev Category Tagging**: Configured all audit-generated tasks and milestone reviews in `scripts/weekly_audit.js` to automatically assign `category: 'polaris'`, isolating app maintenance tasks from personal and academic inbox items.
 - **AI Task Parser Security Hardening**: Upgraded `parseAITasks` and `insertTasks` in `scripts/weekly_audit.js` to handle both direct arrays and `{ tasks: [...] }` objects, strictly validate task title strings, coerce `estimated_minutes` integers with safe fallbacks, guard insertion calls against non-array inputs, and truncate error log previews to 200 characters to prevent log pollution.
-- **Stale Audit Task Cleanup**: Archived the stale "Audit Nutrition Logs" task (`8cb23611-693e-4301-8951-319c378abbbe`) in Supabase.
+- **Stale Audit Task Cleanup**: Archived the stale "Audit Nutrition Logs" task (`[redacted-uuid]`) in Supabase.
 - **Test Suite & Build Verification**: Expanded `scripts/weekly_audit.test.js` with 9 test cases covering cost exclusion, egg anomalies, category forwarding, object parsing, type coercion, and error truncation. All 213 unit tests passing across 21 files and production build verified cleanly.
 
 ## [2026-09-19] Complete Universal safeMutate Hardening & Multi-Tenant Isolation (v1.2.18)
@@ -982,7 +1079,7 @@ est_ielts_tasks.js to omit the 'active' status flag for canonical parent and chi
 ## [2026-09-19] Fast AI Multi-Model Routing, Opportunity Scout RSS Recovery & Impeccable Media Log Redesign (v1.2.16)
 - **Standardized Fast AI Routing & Timeout Controls**: Standardized Gemini fallback to `gemini-3.7-flash` (primary) and `gemini-3.5-flash` (secondary) with an 8s timeout controller. Streamlined Groq routing across client (`src/lib/llm.js`), edge functions (`supabase/functions/_shared/llm_utils.ts`), and scripts (`scripts/lib/llm_utils.js`) to a 2-model candidate list (`llama-3.3-70b-versatile` -> `llama-3.1-8b-instant`) with a strict 6s AbortController timeout and removed invalid reasoning parameter fields.
 - **Opportunity Scout Multi-Source RSS Fallback**: Upgraded `supabase/functions/scout-opportunities/index.ts` and created `scripts/scout_opportunities.js` with direct RSS parsing for Opportunity Desk and FundsForNGOs, enabling opportunity discovery even when external crawler keys are unconfigured. Added strict `user_id` scoping to deduplication queries and insertions.
-- **Research Prompt Canonicalization**: Updated `supabase/functions/_shared/personal_prompts.ts` to replace legacy SiC references with current Dual Active Bridge (DAB) converter and power electronics EMC research under Dr. Vignesh Kumar.
+- **Research Prompt Canonicalization**: Updated `supabase/functions/_shared/personal_prompts.ts` to replace legacy SiC references with current Dual Active Bridge (DAB) converter and power electronics EMC research under faculty advisor.
 - **Impeccable Media & Literature UI & In-Place Editing**: Overhauled `AddMediaModal.jsx` and `MediaLog.jsx` with full dual-mode support for creating and editing existing literature and media cards. Enhanced dark void glassmorphic styling, category-colored badges, direct reading URLs, interactive tag chips, 5-star rating controls, and automated metadata scraping via DOI/arXiv/ResearchGate.
 - **Test Suite Hardening & Production Build**: Updated unit tests across `llm.test.js` and `MediaLog.test.jsx`. All 19 test suites passing (192/192 tests), production build validated with 0 errors.
 
@@ -1095,7 +1192,7 @@ est_ielts_tasks.js to omit the 'active' status flag for canonical parent and chi
 - **Interactive Task Picker Modal**: Created `TaskPickerModal.jsx` allowing users to search and filter active tasks by quadrant (`All`, `Q1`, `Q2`, `Q3`, `Q4`, `Backlog`) and launch any task into active focus with 1 click.
 - **Matrix Canvas & Details Focus Launcher**: Added a prominent "Start Focus Now" button in the Matrix Details drawer and a quick-start `Play` button on individual subtasks, keeping the Launch Pad timer and Matrix active-next-action state fully synchronized via the global `polaris-start-task` event.
 - **Surprise Task Modal Focus Action**: Added a direct "Start Focus" button (`Play` icon) to `SurpriseTaskModal.jsx` to immediately start randomized tasks in the Launch Pad timer.
-- **Domain Context Sanitization**: Purged all inaccurate SiC references across documentation and scripts, aligning with canonical Dual Active Bridge (DAB) Converter & Power Electronics EMC research under Dr. Vignesh Kumar at NIT Trichy.
+- **Domain Context Sanitization**: Purged all inaccurate SiC references across documentation and scripts, aligning with canonical Dual Active Bridge (DAB) Converter & Power Electronics EMC research under faculty advisor at home university.
 - **Quality Gates & Test Coverage**: Added comprehensive test suites in `TaskPickerModal.test.jsx` and `SurpriseTaskModal.test.jsx`, updated `SettingsPanel.test.jsx`, `MatrixCanvasView.test.jsx`, and `RemindersPanel.test.jsx`, verified 151 unit tests across 16 test suites, and completed full `ImplementationAuditor` and `SecurityAuditor` quality gates.
 
 ## [2026-09-14] RemindersPanel Section Collapsing Fix (v1.2.5)
@@ -1116,7 +1213,7 @@ est_ielts_tasks.js to omit the 'active' status flag for canonical parent and chi
   - When OFF: renders a subtle `Urgent Step Due` indicator on parent cards when an active subtask is due within 48h, without changing quadrants.
   - When ON: elevates parent task to Q1 when an active subtask is due within 48h, and displays a `"Move back to Q2?"` chip when urgent subtasks are completed (never settles back silently).
 - **Details Drawer Pipeline Manager**: Added `ACTIVE NEXT ACTION` badge and `Set as Next Action` override action directly on subtask items in the Details drawer, with up/down reordering controls.
-- **SiC EMI & DAB Converter Research Isolation**: Created canonical project parent `SiC EMI & DAB Converter Research (Dr. Vignesh Kumar)` linked to milestone `SiC EMI / Power Converter Research Placement`, reparented all 8 DAB converter subtasks, and updated `nest_project_tasks.js`.
+- **SiC EMI & DAB Converter Research Isolation**: Created canonical project parent `SiC EMI & DAB Converter Research (faculty advisor)` linked to milestone `SiC EMI / Power Converter Research Placement`, reparented all 8 DAB converter subtasks, and updated `nest_project_tasks.js`.
 - **Triage & Test Verification**: Added parent task urgency evaluation in `scripts/task_triage.js` and expanded unit tests in `MatrixCanvasView.test.jsx` and `task_triage.test.js` (all 134 tests passing across 13 test suites).
 
 ## [2026-09-13] Canonical Project Task Nesting, 2D Matrix Canvas Streamlining & Per-Task Recurring Controls (v1.2.2)
@@ -1206,10 +1303,10 @@ est_ielts_tasks.js to omit the 'active' status flag for canonical parent and chi
 - **App Version Bump (v1.1.5)**: Bumped version in `package.json` to trigger PWA service worker refresh.
 
 ## [2026-09-12] Master's Strategy & Tracker Deadlines Synchronization
-- **Comprehensive Master's Strategy Update**: Updated `MASTERS_APP_STRATEGY.md` with verified hard deadlines, scholarship windows, and exhaustive required documents checklists across Dutch, Italian, Scandinavian, Irish, and Erasmus Mundus programs.
+- **Comprehensive Master's Strategy Update**: Updated `MASTERS_APP_STRATEGY.md` with verified hard deadlines, scholarship windows, and exhaustive required documents checklists across Dutch, Italian, Scandinavian, Irish, and Fellowship MSc programs.
 - **Excel Tracker Refresh**: Synchronized `Masters_Tracker.xlsx` across all 5 sheets (Application Tracker, Scholarships, Timeline & Milestones, Portfolio Checklist, Cold Mail Pipeline) with zero em dashes and up-to-date admission and funding details.
-- **IELTS Retake & Admin Status**: Formally reflected IELTS Academic booking for October 3, 2026, confirmed official CGPA percentage conversion certificate (78.1%) from NIT Trichy registrar, and updated working time allocations.
-- **Research Placements Attribution**: Solidified canonical truth for power conversion research: Dual Active Bridge converter under Dr. Vignesh Kumar at NIT Trichy (weekdays) vs 12-pulse converter hardware under Dr. Tanmoy Bhattacharya at IIT Kharagpur (undergraduate summer internship).
+- **IELTS Retake & Admin Status**: Formally reflected IELTS Academic booking for test date, confirmed official CGPA percentage conversion certificate (verified GPA) from home university registrar, and updated working time allocations.
+- **Research Placements Attribution**: Solidified canonical truth for power conversion research: Dual Active Bridge converter under faculty advisor at home university (weekdays) vs 12-pulse converter hardware under summer research mentor at summer research institute (undergraduate summer internship).
 
 ## [2026-09-12] Reach Out: In-App Mail Editing, Profile Links, Dual Mail Client & Test Suite
 - **In-App Email & Brief Editor**: Added direct in-card editing for draft emails and strategic fit briefs with live textareas, immediate Supabase saves, and cancel controls.
@@ -1388,7 +1485,7 @@ All notable changes to Polaris will be documented in this file.
 All notable changes to Polaris will be documented in this file.
 
 ## [2026-09-06] Scout Opportunities Upgrade
-- **Scout Precision Upgrade**: Modified the `scout-opportunities` edge function to request full `markdown` content from the Firecrawl search API instead of just relying on the short HTML meta descriptions. The LLM is now fed up to 2000 characters of the actual opportunity page, allowing it to correctly verify strict eligibility requirements (like Bangladeshi citizenship or no-fee applications) rather than guessing from a 160-character snippet.
+- **Scout Precision Upgrade**: Modified the `scout-opportunities` edge function to request full `markdown` content from the Firecrawl search API instead of just relying on the short HTML meta descriptions. The LLM is now fed up to 2000 characters of the actual opportunity page, allowing it to correctly verify strict eligibility requirements (like international citizenship or no-fee applications) rather than guessing from a 160-character snippet.
 - **Aggregator Rejection**: Updated the scout LLM prompt to explicitly reject generic aggregator links, newsletters, and "Top 10" lists (like Substack) to ensure only direct, actionable applications make it to the dashboard.
 - **Overdue Task Triage (Stages 1 & 2)**: Added `skip_count` column to the `tasks` table and injected current system date into the `task_triage.js` LLM prompt to enable date-aware deadline evaluation.
 

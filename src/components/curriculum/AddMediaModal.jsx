@@ -241,7 +241,7 @@ const AddMediaModal = ({ onSave, onClose, initialData = null, isEdit = false }) 
             </label>
             <input
               type="text"
-              placeholder="e.g. Philip Sandwell, Benedict Winchester, et al."
+              placeholder="e.g. Author A., Author B., et al."
               value={form.author_or_creator}
               onChange={e => set('author_or_creator', e.target.value)}
               className="w-full bg-stardust/40 border border-pulsar/40 rounded-xl px-3.5 py-2 text-xs font-body text-starlight outline-none focus:border-amber-400/60"

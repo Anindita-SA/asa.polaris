@@ -3,15 +3,23 @@ import { supabase } from '../lib/supabase'
 import { offlineSelect, offlineUpsert, generateUUID } from '../lib/offlineApi'
 import db from '../lib/offlineStore'
 import { useAuth } from './useAuth'
+import { getStoredUserSettings } from './useUserSettings'
 
 export function useMorningBrief({ autoRun = true } = {}) {
   const { user } = useAuth()
   const hasRun = useRef(false)
   const [isGenerating, setIsGenerating] = useState(false)
 
-  const generateBrief = async (force = false) => {
-    console.log('[useMorningBrief] generateBrief called. force:', force)
+  const generateBrief = async (force = false, { manual = false } = {}) => {
+    console.log('[useMorningBrief] generateBrief called. force:', force, 'manual:', manual)
     if (!user) return
+
+    if (!manual && getStoredUserSettings()?.featureFlags?.morning_brief_scout_paused === true) {
+      console.log('Morning Brief: Morning Brief Scout is paused in settings. Skipping automatic generation.')
+      setIsGenerating(false)
+      return
+    }
+
     setIsGenerating(true)
     const today = new Date().toLocaleDateString('en-CA')
     const hasNewsItem = (items) => Array.isArray(items) && items.some(i => i.type === 'news' || (!i.type && !i.hardware_opportunity_id))
@@ -66,10 +74,31 @@ export function useMorningBrief({ autoRun = true } = {}) {
         }
       }
 
+      if (!manual && typeof navigator !== 'undefined' && navigator.onLine && typeof supabase?.from === 'function') {
+        try {
+          let settingsQuery = supabase
+            .from('user_settings')
+            .select('feature_flags')
+            .eq('user_id', user.id)
+          if (typeof settingsQuery?.limit === 'function') {
+            settingsQuery = settingsQuery.limit(1)
+          }
+          const { data: settingsRow } = await settingsQuery.maybeSingle()
+          if (settingsRow?.feature_flags?.morning_brief_scout_paused === true) {
+            console.log('Morning Brief: Morning Brief Scout is paused remotely in user_settings. Skipping automatic generation.')
+            setIsGenerating(false)
+            return
+          }
+        } catch (settingsErr) {
+          console.warn('Morning Brief: Remote pause check error:', settingsErr)
+        }
+      }
+
       // 2. Invoke the generate-morning-brief Edge Function
       console.log('Morning Brief: Invoking generate-morning-brief Edge Function...')
+      const invokeBody = manual ? { force, manual: true } : { force }
       const { data, error } = await supabase.functions.invoke('generate-morning-brief', {
-        body: { force }
+        body: invokeBody
       })
 
       if (error) {

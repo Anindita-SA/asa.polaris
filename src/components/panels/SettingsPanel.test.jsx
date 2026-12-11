@@ -19,7 +19,10 @@ vi.mock('../../hooks/useAuth', () => ({
 
 vi.mock('../../lib/supabase', () => ({
   supabase: {
-    from: vi.fn()
+    from: vi.fn(),
+    functions: {
+      invoke: vi.fn()
+    }
   }
 }))
 
@@ -208,6 +211,74 @@ describe('SettingsPanel', () => {
 
     await waitFor(() => {
       expect(supabase.from).toHaveBeenCalledWith('scout_category_tracker')
+    })
+  })
+
+  it('toggles Pause Opportunity Scout and Pause Morning Brief Scout switches in Signals & Scout section', async () => {
+    render(<SettingsPanel open={true} onClose={vi.fn()} initialSection="scout" />)
+
+    expect(screen.getByText('Scout Controls')).toBeDefined()
+
+    const oppPauseToggle = screen.getByRole('switch', { name: /Pause Opportunity Scout/i })
+    const mbPauseToggle = screen.getByRole('switch', { name: /Pause Morning Brief Scout/i })
+
+    expect(oppPauseToggle.getAttribute('aria-checked')).toBe('false')
+    expect(mbPauseToggle.getAttribute('aria-checked')).toBe('false')
+
+    fireEvent.click(oppPauseToggle)
+    fireEvent.click(mbPauseToggle)
+
+    expect(oppPauseToggle.getAttribute('aria-checked')).toBe('true')
+    expect(mbPauseToggle.getAttribute('aria-checked')).toBe('true')
+
+    const stored = JSON.parse(localStorage.getItem('polaris_user_settings') || '{}')
+    expect(stored.featureFlags.opportunity_scout_paused).toBe(true)
+    expect(stored.featureFlags.morning_brief_scout_paused).toBe(true)
+  })
+
+  it('renders Phone Web Push & Meal/EOD Reminders card and saves schedule', async () => {
+    render(<SettingsPanel open={true} onClose={vi.fn()} initialSection="reminders" />)
+
+    expect(screen.getByText('Phone Web Push & Meal/EOD Reminders')).toBeDefined()
+    expect(screen.getByTestId('push-status-badge')).toBeDefined()
+    expect(screen.getByRole('button', { name: /Enable\/Refresh Phone Push/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /Send Test Push/i })).toBeDefined()
+
+    const meal1Input = screen.getByLabelText(/Meal 1 \(Breakfast\)/i)
+    const eodSelect = screen.getByLabelText(/EOD Popup Hour/i)
+
+    fireEvent.change(meal1Input, { target: { value: '08:30' } })
+    fireEvent.change(eodSelect, { target: { value: '22' } })
+
+    const saveBtn = screen.getByRole('button', { name: /Save Schedule/i })
+    fireEvent.click(saveBtn)
+
+    await waitFor(() => {
+      expect(supabase.from).toHaveBeenCalledWith('user_settings')
+      expect(screen.getByRole('status').textContent).toMatch(/Schedule saved/i)
+    })
+
+    const stored = JSON.parse(localStorage.getItem('polaris_notification_settings') || '{}')
+    expect(stored.mealReminderTimes[0]).toBe('08:30')
+    expect(stored.eodPopupHour).toBe(22)
+  })
+
+  it('invokes send-reminders on Send Test Push and displays real delivery response', async () => {
+    supabase.functions.invoke.mockResolvedValue({
+      data: { sent: 1, subs_count: 1, timezone: 'Asia/Kolkata' },
+      error: null
+    })
+
+    render(<SettingsPanel open={true} onClose={vi.fn()} initialSection="reminders" />)
+
+    const testPushBtn = screen.getByRole('button', { name: /Send Test Push/i })
+    fireEvent.click(testPushBtn)
+
+    await waitFor(() => {
+      expect(supabase.functions.invoke).toHaveBeenCalledWith('send-reminders', {
+        body: { force: true, user_id: mockUser.id }
+      })
+      expect(screen.getByRole('status').textContent).toMatch(/Sent: 1, Subscriptions: 1, Timezone: Asia\/Kolkata/)
     })
   })
 })

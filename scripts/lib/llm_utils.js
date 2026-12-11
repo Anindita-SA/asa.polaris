@@ -57,21 +57,34 @@ export async function generateWithFallbackNode(prompt, groqApiKey = null, gemini
   const preferredModel = isBool ? null : (options?.preferredModel || null);
   const maxOut = isBool ? null : (options?.maxOutputTokens || null);
   const tryOllama = isBool ? false : (options?.tryOllama || false);
-  const ollamaModel = (options && !isBool && options.ollamaModel) || 'qwen2.5:3b';
+  const envOllamaModel = typeof process !== 'undefined' ? process.env.OLLAMA_MODEL : undefined;
+  const ollamaModel = (!isBool && options?.ollamaModel) || envOllamaModel || 'qwen3:4b';
+  const ollamaTimeoutMs = (!isBool && typeof options?.ollamaTimeoutMs === 'number') ? options.ollamaTimeoutMs : 120000;
+  const think = (!isBool && typeof options?.think === 'boolean') ? options.think : false;
+  const ollamaFormat = (!isBool && options?.ollamaFormat !== undefined) ? options.ollamaFormat : (asJson ? 'json' : undefined);
+  const ollamaOptions = (!isBool && options?.ollamaOptions && typeof options.ollamaOptions === 'object') ? { ...options.ollamaOptions } : undefined;
 
   if (tryOllama) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    const timeoutId = setTimeout(() => controller.abort(), ollamaTimeoutMs);
     try {
+      const bodyPayload = {
+        model: ollamaModel,
+        prompt: prompt,
+        stream: false,
+        think: think
+      };
+      if (ollamaFormat !== undefined) {
+        bodyPayload.format = ollamaFormat;
+      }
+      if (ollamaOptions !== undefined) {
+        bodyPayload.options = ollamaOptions;
+      }
+
       const res = await fetch('http://127.0.0.1:11434/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: ollamaModel,
-          prompt: prompt,
-          stream: false,
-          format: asJson ? 'json' : undefined
-        }),
+        body: JSON.stringify(bodyPayload),
         signal: controller.signal
       });
       clearTimeout(timeoutId);
@@ -79,7 +92,7 @@ export async function generateWithFallbackNode(prompt, groqApiKey = null, gemini
         const json = await res.json();
         const content = json.response ? json.response.trim() : (json.message?.content || '').trim();
         if (content) {
-          return cleanLlmContent(content, asJson);
+          return cleanLlmContent(content, Boolean(asJson || ollamaFormat));
         }
       }
     } catch (ollamaErr) {
@@ -87,8 +100,8 @@ export async function generateWithFallbackNode(prompt, groqApiKey = null, gemini
     }
   }
 
-  const finalGroqKey = groqApiKey || (typeof process !== 'undefined' ? (process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY) : null);
-  const finalGeminiKey = geminiApiKey || (typeof process !== 'undefined' ? (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY) : null);
+  const finalGroqKey = groqApiKey || (typeof process !== 'undefined' ? process.env.GROQ_API_KEY : null);
+  const finalGeminiKey = geminiApiKey || (typeof process !== 'undefined' ? process.env.GEMINI_API_KEY : null);
 
   // 1. Primary: Try Gemini cascade (gemini-3.1-flash-lite -> gemini-3.8-flash -> gemini-3.7-flash -> gemini-flash-lite-latest -> gemini-flash-latest)
   if (finalGeminiKey) {
@@ -105,9 +118,9 @@ export async function generateWithFallbackNode(prompt, groqApiKey = null, gemini
           }
         };
 
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${finalGeminiKey}`, {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': finalGeminiKey },
           body: JSON.stringify(geminiPayload),
           signal: controller.signal
         });

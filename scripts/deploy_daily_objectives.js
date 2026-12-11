@@ -17,8 +17,28 @@
 
 import fs from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import './lib/env_loader.js';
 import { createClient } from '@supabase/supabase-js';
+
+/**
+ * Collects only the selected subtask and standalone task IDs to activate for today.
+ * Never includes parent_task_id container rows so parent deadlines are preserved.
+ */
+export function collectTaskIdsToActivate(matchedPrimaries = [], matchedQuickWins = []) {
+  const tasksToUpdateToday = new Set();
+  for (const p of matchedPrimaries) {
+    if (p?.task?.id) {
+      tasksToUpdateToday.add(p.task.id);
+    }
+  }
+  for (const qw of matchedQuickWins) {
+    if (qw?.task?.id) {
+      tasksToUpdateToday.add(qw.task.id);
+    }
+  }
+  return Array.from(tasksToUpdateToday);
+}
 
 async function main() {
   const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -122,7 +142,7 @@ async function main() {
   // 2. Fetch all user tasks from Supabase
   const { data: allTasks, error: taskErr } = await supabase
     .from('tasks')
-    .select('id, user_id, title, deadline, status, quadrant, parent_task_id, estimated_minutes, time_estimate_minutes')
+    .select('id, user_id, title, deadline, status, quadrant, parent_task_id, mental_load, estimated_minutes, time_estimate_minutes')
     .eq('user_id', userId);
 
   if (taskErr) {
@@ -146,7 +166,6 @@ async function main() {
     // 3. Keyword matching for known canonical topics
     const isEmi = qLower.includes('emi') || qLower.includes('lisn') || qLower.includes('converter') || (qLower.includes('proposal') && qLower.includes('pitch'));
     const isLor = qLower.includes('lor') || qLower.includes('recommendation') || qLower.includes('reference') || qLower.includes('letter');
-    const isSandwell = qLower.includes('sandwell');
     const isLetterhead = qLower.includes('letterhead');
 
     if (isEmi) {
@@ -160,9 +179,6 @@ async function main() {
     }
     if (isLor) {
       return allTasks.find(t => (t.title || '').toLowerCase().includes('recommendation') || (t.title || '').toLowerCase().includes('lor'));
-    }
-    if (isSandwell) {
-      return allTasks.find(t => (t.title || '').toLowerCase().includes('sandwell'));
     }
     if (isLetterhead) {
       return allTasks.find(t => (t.title || '').toLowerCase().includes('letterhead'));
@@ -192,19 +208,8 @@ async function main() {
 
   console.log(`[deploy_daily_objectives] Matched ${matchedPrimaries.length} primaries and ${matchedQuickWins.length} quick wins.`);
 
-  // 3. Update task deadlines in Supabase `tasks` table
-  const tasksToUpdateToday = new Set();
-  matchedPrimaries.forEach(p => {
-    tasksToUpdateToday.add(p.task.id);
-    if (p.task.parent_task_id) {
-      tasksToUpdateToday.add(p.task.parent_task_id);
-    }
-  });
-  matchedQuickWins.forEach(qw => {
-    tasksToUpdateToday.add(qw.task.id);
-  });
-
-  const updateIds = Array.from(tasksToUpdateToday);
+  // 3. Update task deadlines in Supabase `tasks` table (never overwrite parent_task_id containers)
+  const updateIds = collectTaskIdsToActivate(matchedPrimaries, matchedQuickWins);
   console.log(`[deploy_daily_objectives] Updating deadline to ${todayStr} for ${updateIds.length} tasks...`);
 
   const { error: updateErr } = await supabase
@@ -227,7 +232,7 @@ async function main() {
   // Check existing daily_plan rows for todayStr
   const { data: existingPlans, error: planCheckErr } = await supabase
     .from('daily_plan')
-    .select('id, slot, task_id, target_boxes, done_boxes')
+    .select('id, slot, task_id, target_boxes, done_boxes, locked, source')
     .eq('user_id', userId)
     .eq('plan_date', todayStr);
 
@@ -308,15 +313,24 @@ async function main() {
   for (const s of slotsData) {
     const existing = (existingPlans || []).find(p => p.slot === s.slot);
     let planId = existing?.id;
+    const preserveLockedSlot1 = Boolean(
+      s.slot === 1 &&
+      existing &&
+      (existing.locked === true || existing.source === 'manual') &&
+      existing.task_id
+    );
 
     if (existing) {
+      if (preserveLockedSlot1) {
+        console.log(`[deploy_daily_objectives] Preserving locked/manual Slot 1 task_id=${existing.task_id}`);
+      }
+      const updatePayload = preserveLockedSlot1
+        ? { task_id: existing.task_id, status: 'planned' }
+        : { task_id: s.task_id, target_boxes: s.target_boxes, status: 'planned' };
+
       const { error: updErr } = await supabase
         .from('daily_plan')
-        .update({
-          task_id: s.task_id,
-          target_boxes: s.target_boxes,
-          status: 'planned'
-        })
+        .update(updatePayload)
         .eq('id', planId)
         .eq('user_id', userId);
 
@@ -346,8 +360,27 @@ async function main() {
       }
     }
 
-    if (planId) {
+    if (planId && (!preserveLockedSlot1 || existing.task_id === s.task_id)) {
       deployedPlanIds.push({ planId, subtaskIds: s.subtaskIds });
+    }
+  }
+
+  // Clear/skip stale extra daily_plan slots > deployed count (never skip locked/manual slots)
+  const stalePlans = (existingPlans || []).filter(
+    p => p.slot > slotsData.length && !(p.locked === true || p.source === 'manual')
+  );
+  for (const stale of stalePlans) {
+    const { error: skipErr } = await supabase
+      .from('daily_plan')
+      .update({ status: 'skipped', task_id: null })
+      .eq('id', stale.id)
+      .eq('user_id', userId);
+
+    if (skipErr) {
+      console.error(`Error skipping stale daily_plan slot ${stale.slot}:`, skipErr);
+    } else {
+      await supabase.from('daily_plan_items').delete().eq('plan_id', stale.id).eq('user_id', userId);
+      console.log(`[deploy_daily_objectives] Marked stale daily_plan slot ${stale.slot} as skipped.`);
     }
   }
 
@@ -375,7 +408,10 @@ async function main() {
   console.log(`[deploy_daily_objectives] Daily plan successfully deployed for ${todayStr}.`);
 }
 
-main().catch(err => {
-  console.error('[deploy_daily_objectives] Fatal error:', err);
-  process.exit(1);
-});
+const isMainModule = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMainModule) {
+  main().catch(err => {
+    console.error('[deploy_daily_objectives] Fatal error:', err);
+    process.exit(1);
+  });
+}

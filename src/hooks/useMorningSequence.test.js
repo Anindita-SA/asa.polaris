@@ -5,6 +5,7 @@ import { useMorningSequence } from './useMorningSequence'
 import { offlineSelect, offlineUpdate } from '../lib/offlineApi'
 import { supabase } from '../lib/supabase'
 import db from '../lib/offlineStore'
+import { USER_SETTINGS_STORAGE_KEY } from './useUserSettings'
 
 const mockUser = { id: 'user-brief-test' }
 
@@ -326,6 +327,61 @@ describe('useMorningSequence hook', () => {
 
     await waitFor(() => {
       expect(result.current.stage).toBe('brief')
+    })
+  })
+
+  it('transitions immediately to brief when morning_brief_scout_paused is true locally and no news brief exists', async () => {
+    localStorage.setItem(USER_SETTINGS_STORAGE_KEY, JSON.stringify({
+      featureFlags: { morning_brief_scout_paused: true }
+    }))
+    offlineSelect.mockResolvedValue({ data: [], error: null })
+    supabase.from.mockImplementation((table) => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+    }))
+
+    const { result } = renderHook(() => useMorningSequence())
+
+    await waitFor(() => {
+      expect(result.current.stage).toBe('brief')
+    })
+  })
+
+  it('transitions immediately to brief when morning_brief_scout_paused is true remotely and opp-only brief has no news', async () => {
+    const oppBrief = {
+      id: 'brief-opp-only',
+      user_id: 'user-brief-test',
+      date: new Date().toLocaleDateString('en-CA'),
+      items: [{ type: 'opportunity', title: 'Hardware Fellowship', hardware_opportunity_id: 'opp-1' }],
+      seen: false
+    }
+    offlineSelect.mockResolvedValue({ data: [oppBrief], error: null })
+    supabase.from.mockImplementation((table) => {
+      if (table === 'user_settings') {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { feature_flags: { morning_brief_scout_paused: true } },
+            error: null
+          })
+        }
+      }
+      return {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: oppBrief, error: null })
+      }
+    })
+
+    const { result } = renderHook(() => useMorningSequence())
+
+    await waitFor(() => {
+      expect(result.current.stage).toBe('brief')
+      expect(result.current.briefItems).toEqual(oppBrief.items)
     })
   })
 })

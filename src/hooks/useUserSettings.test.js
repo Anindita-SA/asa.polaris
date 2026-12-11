@@ -49,6 +49,8 @@ describe('useUserSettings hook', () => {
     const { result } = renderHook(() => useUserSettings());
 
     expect(result.current.featureFlags).toEqual(DEFAULT_FEATURE_FLAGS);
+    expect(result.current.featureFlags.opportunity_scout_paused).toBe(false);
+    expect(result.current.featureFlags.morning_brief_scout_paused).toBe(false);
     expect(result.current.notificationSettings).toEqual(DEFAULT_NOTIFICATION_SETTINGS);
   });
 
@@ -163,5 +165,73 @@ describe('useUserSettings hook', () => {
       );
     });
     warnSpy.mockRestore();
+  });
+
+  it('preserves all flags across rapid consecutive updateFeatureFlag calls', async () => {
+    const upsertMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    supabase.from.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          limit: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+          })
+        })
+      }),
+      upsert: upsertMock,
+      insert: vi.fn().mockResolvedValue({ data: null, error: null })
+    });
+
+    const { result } = renderHook(() => useUserSettings());
+
+    await act(async () => {
+      result.current.updateFeatureFlag('opportunity_scout_paused', true);
+      result.current.updateFeatureFlag('morning_brief_scout_paused', true);
+    });
+
+    expect(result.current.featureFlags.opportunity_scout_paused).toBe(true);
+    expect(result.current.featureFlags.morning_brief_scout_paused).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem(USER_SETTINGS_STORAGE_KEY) || '{}');
+    expect(stored.featureFlags.opportunity_scout_paused).toBe(true);
+    expect(stored.featureFlags.morning_brief_scout_paused).toBe(true);
+
+    expect(upsertMock).toHaveBeenCalledTimes(2);
+    expect(upsertMock.mock.calls[1][0].feature_flags).toEqual(expect.objectContaining({
+      opportunity_scout_paused: true,
+      morning_brief_scout_paused: true
+    }));
+  });
+
+  it('syncs DEFAULT_FEATURE_FLAGS to Supabase when resetSettings is called', async () => {
+    const upsertMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    supabase.from.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          limit: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+          })
+        })
+      }),
+      upsert: upsertMock,
+      insert: vi.fn().mockResolvedValue({ data: null, error: null })
+    });
+
+    const { result } = renderHook(() => useUserSettings());
+
+    await act(async () => {
+      await result.current.updateFeatureFlag('opportunity_scout_paused', true);
+    });
+
+    await act(async () => {
+      await result.current.resetSettings();
+    });
+
+    expect(upsertMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        user_id: mockUser.id,
+        feature_flags: DEFAULT_FEATURE_FLAGS
+      }),
+      { onConflict: 'user_id' }
+    );
   });
 });

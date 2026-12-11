@@ -5,13 +5,20 @@ description: Task scheduling density caps and crunch-period freeze rules
 
 # Task scheduling discipline
 
-## 1. Daily Primary Task Cap
+## 1. Daily Primary Task Cap & Two-Mode Hyperfocus Discipline
 
 When inserting or scheduling tasks with deadlines (via agent, scripts, or manual suggestion), no single calendar day may receive more than **3 primary tasks**.
 
 - A "primary task" is any task with `mental_load` of `medium` or `high`, OR `estimated_minutes` / `time_estimate_minutes` >= 20, OR no estimate at all (unknown defaults to primary).
 - Quick tasks (explicit `mental_load: low` AND `time_estimate_minutes` < 10) do not count toward the cap.
 - If a bulk subtask generation would place more than 3 primaries on one day, **spread them** across `ceil(count / 3)` consecutive business days (skip weekends unless the task is personal/domestic).
+
+### Two-Mode Daily Allocation
+- **Hyperfocus Day** (default when energy is Medium/High and burst streak < 2):
+  - **Primary 1 (Hyperfocus Anchor):** 1 High or Medium mental-load deep-work task (~80% of focus budget).
+  - **Primaries 2 and 3:** 2 smaller Low-load tasks (~20% of focus budget) for momentum and admin clearance.
+- **Maintenance / Recovery Day** (triggered when `burst_streak >= 2`, `day_state` is `Low` or `Unwell`, or `Overload` / `Output at cost` flags are active):
+  - **All 3 Primaries:** MUST be Low or Medium mental-load maintenance tasks (**0 High-load tasks**), capped at <= 150 total primary minutes.
 
 ## 2. Stagger Formula for Bulk Subtask Deployment
 

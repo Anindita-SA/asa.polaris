@@ -5,6 +5,7 @@ import { useMorningBrief } from './useMorningBrief'
 import { offlineSelect, offlineUpsert } from '../lib/offlineApi'
 import { supabase } from '../lib/supabase'
 import db from '../lib/offlineStore'
+import { USER_SETTINGS_STORAGE_KEY } from './useUserSettings'
 
 const mockUser = { id: 'user-brief-test' }
 
@@ -38,6 +39,7 @@ vi.mock('../lib/offlineStore', () => ({
 describe('useMorningBrief hook', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     offlineUpsert.mockResolvedValue({ data: [{}], error: null })
   })
 
@@ -112,10 +114,20 @@ describe('useMorningBrief hook', () => {
         error: null
       })
 
-    supabase.from.mockReturnValue({
-      select: selectMock,
-      eq: eqMock,
-      maybeSingle: maybeSingleMock
+    supabase.from.mockImplementation((table) => {
+      if (table === 'user_settings') {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+        }
+      }
+      return {
+        select: selectMock,
+        eq: eqMock,
+        maybeSingle: maybeSingleMock
+      }
     })
 
     supabase.functions.invoke.mockResolvedValue({
@@ -248,6 +260,105 @@ describe('useMorningBrief hook', () => {
         expect.objectContaining({ title: 'Clean Energy Grant' }),
         expect.objectContaining({ title: 'Solid-State Battery Milestone' })
       ])
+    }))
+  })
+
+  it('skips automatic generation when morning_brief_scout_paused is true locally', async () => {
+    localStorage.setItem(USER_SETTINGS_STORAGE_KEY, JSON.stringify({
+      featureFlags: { morning_brief_scout_paused: true }
+    }))
+    offlineSelect.mockResolvedValue({ data: [], error: null })
+
+    const { result } = renderHook(() => useMorningBrief({ autoRun: true }))
+
+    await waitFor(() => {
+      expect(result.current.isGenerating).toBe(false)
+    })
+
+    expect(supabase.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('skips automatic generation when morning_brief_scout_paused is true remotely in user_settings', async () => {
+    offlineSelect.mockResolvedValue({ data: [], error: null })
+
+    supabase.from.mockImplementation((table) => {
+      if (table === 'user_settings') {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { feature_flags: { morning_brief_scout_paused: true } },
+            error: null
+          })
+        }
+      }
+      return {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+      }
+    })
+
+    const { result } = renderHook(() => useMorningBrief({ autoRun: true }))
+
+    await waitFor(() => {
+      expect(result.current.isGenerating).toBe(false)
+    })
+
+    expect(supabase.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('bypasses pause and invokes edge function when manual is true', async () => {
+    localStorage.setItem(USER_SETTINGS_STORAGE_KEY, JSON.stringify({
+      featureFlags: { morning_brief_scout_paused: true }
+    }))
+    offlineSelect.mockResolvedValue({ data: [], error: null })
+
+    supabase.from.mockImplementation((table) => {
+      if (table === 'user_settings') {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { feature_flags: { morning_brief_scout_paused: true } },
+            error: null
+          })
+        }
+      }
+      return {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: {
+            id: 'brief-manual',
+            user_id: 'user-brief-test',
+            date: new Date().toLocaleDateString('en-CA'),
+            items: [{ type: 'news', title: 'Manual Brief Story' }],
+            seen: false
+          },
+          error: null
+        })
+      }
+    })
+
+    supabase.functions.invoke.mockResolvedValue({
+      data: { success: true, items: [{ type: 'news', title: 'Manual Brief Story' }] },
+      error: null
+    })
+
+    const { result } = renderHook(() => useMorningBrief({ autoRun: false }))
+
+    await act(async () => {
+      await result.current.generateBrief(true, { manual: true })
+    })
+
+    expect(supabase.functions.invoke).toHaveBeenCalledWith('generate-morning-brief', {
+      body: { force: true, manual: true }
+    })
+    expect(db.morning_briefs.put).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'brief-manual'
     }))
   })
 })

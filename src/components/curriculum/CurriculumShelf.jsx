@@ -38,6 +38,7 @@ const CurriculumShelf = () => {
   const [seeding, setSeeding] = useState(false)
   const [flippingId, setFlippingId] = useState(null)
   const shelfRef = useRef(null)
+  const reconcilingAcademicRef = useRef(null)
 
   // Horizontal scroll via mouse wheel
   useEffect(() => {
@@ -107,6 +108,7 @@ const CurriculumShelf = () => {
   }, [user?.id, activeTab])
 
   const fetchAll = async () => {
+    if (!user?.id) return
     const { data: catsData } = await offlineSelect('curriculum_categories', { user_id: user.id })
     const cats = [...(catsData || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
     setCategories(cats || [])
@@ -117,73 +119,95 @@ const CurriculumShelf = () => {
     const { data: currsData } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
     let currs = [...(currsData || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
 
-    // Auto-seed or reconcile IELTS 2026 Preparation Sprint under Career
-    if (activeTab === 'Career' && cat.id) {
-      const existingIelts = currs?.find(c => c.title?.includes('IELTS'));
-      if (!existingIelts) {
-        try {
-          const ieltsSeed = SEED_CURRICULA.find(c => c.title.includes('IELTS'))
-          if (ieltsSeed) {
+    // Auto-seed or reconcile Reinforcement Learning & Research Methodology under Academic
+    if (activeTab === 'Academic' && cat.id) {
+      const rlSeed = SEED_CURRICULA.find(
+        c => c.category === 'Academic' && c.title === 'Reinforcement Learning & Research Methodology'
+      )
+      if (rlSeed) {
+        const normalizedTargetTitle = rlSeed.title.toLowerCase().trim()
+        const reconcileAcademicRl = async () => {
+          const { data: latestCurrsData } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
+          const latestCurrs = [...(latestCurrsData || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
+          const existingRl = latestCurrs.find(c => (c.title || '').toLowerCase().trim() === normalizedTargetTitle)
+
+          if (!existingRl) {
             const { data: newCurr } = await offlineInsert('curricula', {
               user_id: user.id,
               category_id: cat.id,
-              title: ieltsSeed.title,
-              description: ieltsSeed.description,
-              estimated_hours: ieltsSeed.estimated_hours,
-              position: (currs?.length || 0)
+              title: rlSeed.title,
+              description: rlSeed.description,
+              estimated_hours: rlSeed.estimated_hours,
+              position: latestCurrs.length,
             })
             const currItem = newCurr?.[0] || newCurr
 
             if (currItem?.id) {
-              if (ieltsSeed.topics?.length) {
-                for (let idx = 0; idx < ieltsSeed.topics.length; idx++) {
-                  const t = ieltsSeed.topics[idx]
+              if (rlSeed.topics?.length) {
+                for (let idx = 0; idx < rlSeed.topics.length; idx++) {
+                  const t = rlSeed.topics[idx]
                   await offlineInsert('curriculum_topics', {
-                    user_id: user.id, curriculum_id: currItem.id, title: t.title,
+                    user_id: user.id,
+                    curriculum_id: currItem.id,
+                    title: t.title,
                     estimated_hours: t.estimated_hours || null,
-                    is_recommended_next: t.is_recommended_next || false, position: idx,
+                    is_recommended_next: t.is_recommended_next || false,
+                    position: idx,
                   })
                 }
               }
-              if (ieltsSeed.resources?.length) {
-                for (const r of ieltsSeed.resources) {
+              if (rlSeed.resources?.length) {
+                for (const r of rlSeed.resources) {
                   await offlineInsert('curriculum_resources', {
-                    user_id: user.id, curriculum_id: currItem.id, title: r.title,
-                    author: r.author || null, resource_type: r.resource_type || 'book', url: r.url || null,
+                    user_id: user.id,
+                    curriculum_id: currItem.id,
+                    title: r.title,
+                    author: r.author || null,
+                    resource_type: r.resource_type || 'book',
+                    url: r.url || null,
                   })
                 }
               }
-              // Refetch after insertion
-              const { data: refetched } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
-              currs = [...(refetched || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
             }
-          }
-        } catch (e) {
-          console.warn('Auto-seed IELTS error:', e)
-        }
-      } else {
-        // Reconcile topics if the curriculum already exists
-        try {
-          const ieltsSeed = SEED_CURRICULA.find(c => c.title.includes('IELTS'))
-          if (ieltsSeed && ieltsSeed.topics?.length) {
-            const { data: existingTopicsData } = await offlineSelect('curriculum_topics', { curriculum_id: existingIelts.id, user_id: user.id })
+          } else if (rlSeed.topics?.length) {
+            const { data: existingTopicsData } = await offlineSelect('curriculum_topics', {
+              curriculum_id: existingRl.id,
+              user_id: user.id,
+            })
             const existingTopics = existingTopicsData || []
-            const existingTitles = new Set(existingTopics.map(t => t.title.toLowerCase().trim()))
-            
-            let currentPosition = existingTopics.length > 0 ? Math.max(...existingTopics.map(t => t.position || 0)) + 1 : 0;
-            
-            for (const t of ieltsSeed.topics) {
-              if (!existingTitles.has(t.title.toLowerCase().trim())) {
+            const existingTitles = new Set(existingTopics.map(t => (t.title || '').toLowerCase().trim()))
+            let currentPosition = existingTopics.length > 0
+              ? Math.max(...existingTopics.map(t => t.position || 0)) + 1
+              : 0
+
+            for (const t of rlSeed.topics) {
+              const normalizedTopic = (t.title || '').toLowerCase().trim()
+              if (normalizedTopic && !existingTitles.has(normalizedTopic)) {
                 await offlineInsert('curriculum_topics', {
-                  user_id: user.id, curriculum_id: existingIelts.id, title: t.title,
+                  user_id: user.id,
+                  curriculum_id: existingRl.id,
+                  title: t.title,
                   estimated_hours: t.estimated_hours || null,
-                  is_recommended_next: t.is_recommended_next || false, position: currentPosition++,
+                  is_recommended_next: t.is_recommended_next || false,
+                  position: currentPosition++,
                 })
+                existingTitles.add(normalizedTopic)
               }
             }
           }
+        }
+
+        try {
+          if (!reconcilingAcademicRef.current) {
+            reconcilingAcademicRef.current = reconcileAcademicRl().finally(() => {
+              reconcilingAcademicRef.current = null
+            })
+          }
+          await reconcilingAcademicRef.current
+          const { data: refetched } = await offlineSelect('curricula', { category_id: cat.id, user_id: user.id })
+          currs = [...(refetched || [])].sort((a, b) => (a.position || 0) - (b.position || 0))
         } catch (e) {
-          console.warn('IELTS topic reconciliation error:', e)
+          console.warn('Auto-reconcile RL & Research curriculum error:', e)
         }
       }
     }

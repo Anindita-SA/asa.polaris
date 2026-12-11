@@ -1,3 +1,8 @@
+param(
+    [switch]$ForceAudit,
+    [switch]$SkipAudit
+)
+
 $ErrorActionPreference = "Continue"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -12,7 +17,7 @@ if (Test-Path $DateFile) {
     }
 }
 
-Write-Host "First run of the day! Proceeding with triage..."
+Write-Host "First run of the day! Proceeding with triage and daily audit..."
 Set-Content -Path $DateFile -Value $Today
 
 $OllamaProcessName = "ollama"
@@ -23,9 +28,16 @@ $OllamaRunning = Get-Process -Name $OllamaProcessName -ErrorAction SilentlyConti
 $StartedByUs = $false
 
 if (-not $OllamaRunning) {
-    Write-Host "Ollama is not running. Starting headless server..."
-    Start-Process "$OllamaPath" -ArgumentList "serve" -WindowStyle Hidden
+    Write-Host "Ollama is not running. Starting headless server (BelowNormal priority)..."
+    $OllamaProcess = Start-Process "$OllamaPath" -ArgumentList "serve" -WindowStyle Hidden -PassThru
     $StartedByUs = $true
+    if ($OllamaProcess) {
+        try {
+            $OllamaProcess.PriorityClass = 'BelowNormal'
+        } catch {
+            Write-Host "Note: Could not set Ollama process priority: $_"
+        }
+    }
     Write-Host "Waiting 5 seconds for Ollama API to boot..."
     Start-Sleep -Seconds 5
 } else {
@@ -34,7 +46,6 @@ if (-not $OllamaRunning) {
 
 # 2. Weekly Audit & Milestone Intake (Mondays only, or with -ForceAudit)
 $IsMonday = ((Get-Date).DayOfWeek -eq 'Monday')
-$ForceAudit = $args -contains "-ForceAudit"
 
 if ($IsMonday -or $ForceAudit) {
     Write-Host "Executing Weekly Audit Task Insertion (Monday cadence)..."
@@ -43,14 +54,27 @@ if ($IsMonday -or $ForceAudit) {
     Write-Host "Skipping weekly audit (runs on Mondays). Today is $((Get-Date).DayOfWeek)."
 }
 
-# 3. Run the actual triage script
+# 3. Run the Node triage script
 Write-Host "Executing Node triage script..."
 node "$ScriptDir\task_triage.js"
 
+# 4. Run the Daily Audit automation pipeline (unless -SkipAudit is passed)
+if (-not $SkipAudit) {
+    Write-Host "Executing Daily Audit pipeline..."
+    node "$ScriptDir\run_daily_audit.js"
+} else {
+    Write-Host "Skipping Daily Audit pipeline (-SkipAudit passed)."
+}
+
+# 4b. Compute and sync 14-day Workload & Rhythm Snapshot
+Write-Host "Executing Workload & Rhythm snapshot..."
+node "$ScriptDir\rate_workload.js"
+
+# 5. Run Cloud Scouts
 Write-Host "Executing Cloud Scouts..."
 node "$ScriptDir\run_cloud_scouts.js"
 
-# 3. Cleanup if we started it
+# 6. Cleanup if we started Ollama
 if ($StartedByUs) {
     Write-Host "Cleaning up: Shutting down the headless Ollama server."
     Stop-Process -Name $OllamaProcessName -Force -ErrorAction SilentlyContinue

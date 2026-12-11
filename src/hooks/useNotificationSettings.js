@@ -5,7 +5,10 @@ export const DEFAULT_NOTIFICATION_SETTINGS = {
   habitNudgesEnabled: true,
   pomodoroAlertsEnabled: true,
   masterMuted: false,
-  taskIntervalMinutes: 120
+  taskIntervalMinutes: 120,
+  phonePushEnabled: false,
+  mealReminderTimes: ['09:00', '14:00', '20:00'],
+  eodPopupHour: 21
 };
 
 export const NOTIFICATION_SETTINGS_STORAGE_KEY = 'polaris_notification_settings';

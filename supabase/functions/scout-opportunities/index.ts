@@ -31,6 +31,7 @@ serve(async (req) => {
       body = {}
     }
     const force = Boolean(body?.force)
+    const manual = Boolean(body?.manual)
 
     const firecrawlApiKey = Deno.env.get('FIRECRAWL_API_KEY') || null
     const groqApiKey = Deno.env.get('GROQ_API_KEY') || null
@@ -91,7 +92,31 @@ serve(async (req) => {
     const user = { id: resolvedUserId }
     const today = new Date().toLocaleDateString('en-CA')
 
-    if (!adminOverride) {
+    const { data: settingsRow, error: settingsErr } = await supabaseAdmin
+      .from('user_settings')
+      .select('feature_flags')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle()
+
+    if (settingsErr) {
+      console.warn('Could not read user_settings pause flag:', settingsErr.message || settingsErr)
+    }
+
+    const isPaused = settingsRow?.feature_flags?.opportunity_scout_paused === true
+    if (isPaused && !manual && !adminOverride) {
+      return new Response(JSON.stringify({
+        success: true,
+        skipped: true,
+        paused: true,
+        message: 'Opportunity Scout is paused in settings.',
+      }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 200,
+      })
+    }
+
+    if (!adminOverride && !force) {
       const { data: existingBrief } = await supabaseAdmin
         .from('morning_briefs')
         .select('items')

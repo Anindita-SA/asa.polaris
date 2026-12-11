@@ -29,7 +29,7 @@ export function classifyTaskHeuristically(task, activeGoals = []) {
     return gTitle.split(/\s+/).some(w => w.length > 3 && fullText.includes(w));
   });
 
-  if (isGoalAligned || /(research|paper|msc|thesis|delft|kicad|code|build|design|write|substack|study|exam|project|portfolio|internship)/i.test(fullText)) {
+  if (isGoalAligned || /(research|paper|msc|thesis|scholarship|kicad|code|build|design|write|substack|study|exam|project|portfolio|internship)/i.test(fullText)) {
     return 'important_not_urgent';
   }
 
@@ -575,7 +575,7 @@ export function filterTasksForTriage(unsortedTasks = [], parentTaskIdsWithChildr
 }
 
 const OLLAMA_URL = 'http://127.0.0.1:11434/api/generate';
-const MODEL = 'qwen2.5:3b';
+const MODEL = process.env.OLLAMA_MODEL || 'qwen3:4b';
 
 async function checkOllama() {
   try {
@@ -840,6 +840,7 @@ async function run() {
       const { data: opps } = await supabase
         .from('hardware_opportunities')
         .select('task_id, profile_match, acceptance_chance')
+        .eq('user_id', uid)
         .in('task_id', applyTasks.map(t => t.id));
         
       if (opps && opps.length > 0) {
@@ -888,7 +889,7 @@ async function run() {
       
       QUADRANTS:
       - urgent_important: Due within 3 days OR blocking a critical goal. For applications: High match + approaching deadline.
-      - important_not_urgent: Advances long-term goals (TU Delft, portfolio, engineering skills). For applications: High match + no immediate deadline.
+      - important_not_urgent: Advances long-term goals (degree applications, portfolio, research papers, engineering skills). For applications: High match + no immediate deadline.
       - urgent_not_important: Quick admin/errands, < 15 min, no strategic value. For applications: Low match.
       - neither: Nice-to-have, no deadline, no goal alignment.
       
@@ -913,6 +914,8 @@ async function run() {
     // 5. Tiered Classification: Ollama -> Groq / Gemini -> Heuristic
     let normalized = [];
     if (ollamaReady) {
+      const ollamaController = new AbortController();
+      const ollamaTimeoutId = setTimeout(() => ollamaController.abort(), 120000);
       try {
         console.log(`Calling local model: ${MODEL}...`);
         const res = await fetch(OLLAMA_URL, {
@@ -922,14 +925,26 @@ async function run() {
             model: MODEL,
             prompt: prompt,
             stream: false,
-            format: 'json'
-          })
+            think: false,
+            format: 'json',
+            options: {
+              num_ctx: 8192,
+              num_thread: 6,
+              temperature: 0.2
+            }
+          }),
+          signal: ollamaController.signal
         });
+        clearTimeout(ollamaTimeoutId);
 
         if (res.ok) {
           const json = await res.json();
           let resultText = json.response ? json.response.trim() : (json.message?.content || "").trim();
-          resultText = resultText.replace(/```json/gi, '').replace(/```/g, '').trim();
+          resultText = resultText
+            .replace(/<think>[\s\S]*?<\/think>/gi, '')
+            .replace(/```json/gi, '')
+            .replace(/```/g, '')
+            .trim();
           const parsed = JSON.parse(resultText);
           if (Array.isArray(parsed)) {
             normalized = parsed;
@@ -942,6 +957,7 @@ async function run() {
           }
         }
       } catch (ollamaErr) {
+        clearTimeout(ollamaTimeoutId);
         console.warn("Ollama invocation failed, proceeding to cloud LLM fallback:", ollamaErr.message || ollamaErr);
       }
     }

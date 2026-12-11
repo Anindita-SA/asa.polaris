@@ -8,7 +8,7 @@ Polaris is built as a modern, client-side rendered single-page application with 
 - **Backend & Database**: Supabase (PostgreSQL, Auth, RLS, pg_cron)
 - **Local Data & Offline Sync**: Dexie.js (IndexedDB) with custom sync queue
 - **Edge Functions**: Deno (News Scout, Opportunity Scout via Firecrawl)
-- **Local Automation**: Local LLMs (qwen2.5:3b) for Task Triage, PowerShell tasks
+- **Local Automation**: Local LLMs (qwen3:4b) for Task Triage and Daily Audit, PowerShell tasks
 - **Icons**: Lucide React
 - **Visualizations**: D3.js (Constellation Graph), Recharts (Stats/XP)
 

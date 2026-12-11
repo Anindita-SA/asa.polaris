@@ -40,12 +40,15 @@ agent_scout_payload.json
 
 scripts/.last_run_date
 scripts/.last_scout_date
+scripts/.last_opportunity_scout_date
+scripts/.last_morning_brief_date
 .vite/
 supabase/functions/_shared/personal_prompts.ts
 docs/_FEATURE_PROPOSALS.md
 docs/plannedfeatures.md
 docs/audit_archive/
 docs/_IMPLEMENTATION_PLAN.md
-scripts/temp_audit_data.json
+scripts/temp_*
+scripts/db_*_payload*.json
 docs/task_audit_report.md
 docs/_TRIAGE_REPORT.md

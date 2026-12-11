@@ -6,12 +6,12 @@ describe('task_triage deduplication and skip_count', () => {
   it('identifies unsorted tasks that duplicate existing active tasks and marks them as done', async () => {
     const existingActiveTasks = [
       { id: 'active-1', title: 'IELTS Writing Practice', status: 'active' },
-      { id: 'active-2', title: 'TU Delft SOP Draft', status: 'scheduled' }
+      { id: 'active-2', title: 'MSc Program SOP Draft', status: 'scheduled' }
     ];
 
     const unsortedTasks = [
       { id: 'unsorted-1', title: 'ielts writing practice', notes: 'duplicate of active-1' },
-      { id: 'unsorted-2', title: '  tu delft sop draft  ', notes: 'duplicate of active-2' },
+      { id: 'unsorted-2', title: '  msc program sop draft  ', notes: 'duplicate of active-2' },
       { id: 'unsorted-3', title: 'New Unique Task', notes: 'should be kept' }
     ];
 
@@ -340,7 +340,7 @@ describe('task_triage stale parent task detection and handling', () => {
 
   it('detects parent tasks whose incomplete children have not moved status in 3 days', () => {
     const tasks = [
-      { id: 'parent-stale', title: 'Apply for TU Delft Fellowship', status: 'active' },
+      { id: 'parent-stale', title: 'Apply for MSc Program Fellowship', status: 'active' },
       { id: 'child-stale-1', title: 'Write SOP draft', parent_task_id: 'parent-stale', status: 'active', created_at: '2026-09-09T10:00:00Z' },
       { id: 'child-stale-2', title: 'Request reference letter', parent_task_id: 'parent-stale', status: 'inbox', created_at: '2026-09-08T10:00:00Z' },
       
@@ -446,7 +446,7 @@ describe('task_triage parent task urgency inheritance', () => {
   it('evaluates parent quadrant as urgent_important when an incomplete child subtask is due within 48h', () => {
     const parentTask = {
       id: 'parent-1',
-      title: 'TU Delft Application',
+      title: 'MSc Program Application',
       status: 'active',
       quadrant: 'important_not_urgent',
       deadline: '2026-10-01'
@@ -476,7 +476,7 @@ describe('task_triage parent task urgency inheritance', () => {
   it('evaluates parent quadrant as important_not_urgent when all urgent child subtasks are done and parent deadline is > 3 days away', () => {
     const parentTask = {
       id: 'parent-1',
-      title: 'TU Delft Application',
+      title: 'MSc Program Application',
       status: 'active',
       quadrant: 'urgent_important',
       deadline: '2026-09-30' // > 3 days away

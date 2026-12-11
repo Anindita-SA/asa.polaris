@@ -127,7 +127,14 @@ export async function runTaskIntake(supabase, userId, options = {}) {
   const response = await generateWithFallbackNode(prompt, groqApiKey, geminiApiKey, {
     asJson: true,
     tryOllama: true,
-    ollamaModel: 'qwen2.5:3b'
+    ollamaModel: process.env.OLLAMA_MODEL || 'qwen3:4b',
+    think: false,
+    ollamaTimeoutMs: 120000,
+    ollamaOptions: {
+      num_ctx: 8192,
+      num_thread: 6,
+      temperature: 0.2
+    }
   });
 
   const rawTasks = parseAITasks(response);

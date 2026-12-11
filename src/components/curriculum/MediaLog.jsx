@@ -384,11 +384,11 @@ const MediaLog = () => {
                 <div
                   className="w-12 h-16 rounded-lg flex-shrink-0 flex items-center justify-center relative overflow-hidden"
                   style={{
-                    background: m.cover_url ? `url(${m.cover_url}) center/cover` : '#0d1117',
+                    background: safeExternalUrl(m.cover_url) ? `url("${encodeURI(safeExternalUrl(m.cover_url))}") center/cover` : '#0d1117',
                     border: isPaper ? '1px solid rgba(56,189,248,0.25)' : '1px solid rgba(245,158,11,0.2)',
                   }}
                 >
-                  {!m.cover_url && (
+                  {!safeExternalUrl(m.cover_url) && (
                     isPaper 
                       ? <FileText className="w-5 h-5 text-sky" />
                       : <BookOpen className="w-5 h-5 text-amber-500/50" />

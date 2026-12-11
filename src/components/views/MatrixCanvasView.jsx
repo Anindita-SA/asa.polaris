@@ -162,6 +162,16 @@ function getDefaultCoords(quadrantId) {
   }
 }
 
+export function getFloatDuration(id, base = 1.5) {
+  const str = String(id || '');
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
+  }
+  const offset = (Math.abs(hash) % 50) / 100;
+  return base + offset;
+}
+
 import { useUserSettings } from '../../hooks/useUserSettings';
 
 export const QUADRANT_SHORT_NAMES = {
@@ -521,7 +531,11 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
   }, [fetchTasks, refreshTrigger]);
 
   useEffect(() => {
-    const handleTasksChanged = () => {
+    const handleTasksChanged = (e) => {
+      const table = e?.detail?.table;
+      if (table && !['tasks', 'milestones', 'recurring_task_templates'].includes(table)) {
+        return;
+      }
       fetchTasks();
     };
 
@@ -1617,7 +1631,7 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
       {/* ==================================================================== */}
       {/* Left / Center: Spatial Constellation 2d Canvas Matrix                */}
       {/* ==================================================================== */}
-      <div className="flex-1 relative flex flex-col overflow-hidden bg-transparent">
+      <div className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden bg-transparent">
         {/* Canvas Controls */}
         <div className="absolute top-4 right-4 z-50 flex items-center gap-1.5">
           <AnimatePresence mode="wait">
@@ -1841,7 +1855,7 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
                                 }
                               }}
                               transition={{ 
-                                y: { duration: 1.5 + Math.random() * 0.5, repeat: Infinity, ease: 'easeInOut' },
+                                y: { duration: getFloatDuration(task.id, 1.5), repeat: Infinity, ease: 'easeInOut' },
                                 layout: { type: 'spring', stiffness: 350, damping: 25 },
                                 default: { duration: 0.2 }
                               }}
@@ -2239,7 +2253,7 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
                   whileHover={{ scale: 1.1, y: -6, boxShadow: `0 0 25px ${qColor}99` }}
                   whileDrag={{ scale: 1.15, zIndex: 100, boxShadow: `0 0 35px ${qColor}` }}
                   transition={{ 
-                    y: { duration: 1.8 + Math.random() * 0.5, repeat: Infinity, ease: 'easeInOut' },
+                    y: { duration: getFloatDuration(task.id, 1.8), repeat: Infinity, ease: 'easeInOut' },
                     default: { duration: 0.2 }
                   }}
                   onClick={() => openTaskDetails(task.id)}
@@ -2400,8 +2414,8 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
       {/* ==================================================================== */}
       {/* Left Sidebar: Restored Brain Dump Panel (Unsorted + Completed)      */}
       {/* ==================================================================== */}
-      <aside className={`glass border-t md:border-t-0 md:border-r border-pulsar/30 flex flex-col h-auto md:h-full z-20 shadow-2xl transition-all duration-300 ${
-        brainDumpCollapsed ? 'w-full md:w-12' : 'w-full md:w-80'
+      <aside className={`glass border-t md:border-t-0 md:border-r border-pulsar/30 flex flex-col md:h-full z-20 shadow-2xl transition-all duration-300 ${
+        brainDumpCollapsed ? 'w-full h-auto md:w-12' : 'w-full h-auto max-h-[45vh] md:max-h-none md:w-80 overflow-hidden'
       }`}>
         {/* Brain Dump Header with BACKLOG & COMPLETED Sub-Tabs */}
         <div className={`border-b border-pulsar/30 bg-pulsar/10 flex items-center ${brainDumpCollapsed ? 'justify-center py-3' : 'px-4 py-3 justify-between gap-2'}`}>

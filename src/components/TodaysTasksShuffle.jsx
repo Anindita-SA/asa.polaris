@@ -1,150 +1,382 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useWSJFScore } from '../hooks/useWSJFScore';
-import { supabase } from '../lib/supabase';
-import { offlineUpdate } from '../lib/offlineApi';
-import { useAuth } from '../hooks/useAuth';
-import { isOpenTask } from '../lib/taskState';
-import DayChunker from './DayChunker';
-import { 
-  Shuffle, 
-  Play, 
-  CheckCircle2, 
-  Clock, 
-  Calendar, 
-  Sparkles, 
-  Pause, 
-  Zap, 
-  Award, 
-  CalendarDays, 
-  Share2,
-  Star
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Play,
+  Pause,
+  CheckCircle2,
+  Clock,
+  Calendar,
+  CalendarPlus,
+  Zap,
+  Shield,
+  BatteryCharging,
+  Flame,
+  Archive,
+  ArrowRight,
+  RefreshCw,
+  AlertTriangle,
+  Sparkles,
+  Target,
+  Moon
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useAuth } from '../hooks/useAuth';
+import { useGoogleCalendarSync } from '../hooks/useGoogleCalendarSync';
+import { computeWSJFScore } from '../hooks/useWSJFScore';
+import { supabase } from '../lib/supabase';
+import { offlineSelect, offlineUpdate, offlineUpsert } from '../lib/offlineApi';
+import { isOpenTask } from '../lib/taskState';
+import {
+  DEFAULT_WAKING_WINDOW,
+  classifyPillar,
+  computeDayFreeWindows,
+  computeBurstAndMode
+} from '../lib/workloadRhythm';
 
-const WEEKDAYS = [
-  { id: 'monday', label: 'Monday', short: 'MON' },
-  { id: 'tuesday', label: 'Tuesday', short: 'TUE' },
-  { id: 'wednesday', label: 'Wednesday', short: 'WED' },
-  { id: 'thursday', label: 'Thursday', short: 'THU' },
-  { id: 'friday', label: 'Friday', short: 'FRI' },
-  { id: 'saturday', label: 'Saturday', short: 'SAT' },
-  { id: 'sunday', label: 'Sunday', short: 'SUN' },
-];
-
-function getCurrentWeekdayId() {
-  const dayIndex = new Date().getDay();
-  const map = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  return map[dayIndex];
-}
+const SNAPSHOT_STORAGE_KEY = 'polaris_latest_workload_snapshot';
 
 const TINY_FIRST_STEPS = [
-  "Open the file and just read the title out loud.",
-  "Put your hands on the keyboard/tool. Don't type yet.",
-  "Write one single sentence, even if it's draft quality.",
-  "Open the required browser tab or program. That's the whole step.",
-  "Set a 2-minute timer and just touch the task work surface.",
-  "Move your physical body into position at your desk.",
-  "Read the last note or line you wrote for this item.",
-  "Clear your desk surface except for what's needed right now.",
+  'Open the file and read the first paragraph or heading.',
+  'Put your hands on the keyboard and write one rough line.',
+  'Open only the single tab or tool required for this task.',
+  'Set a 2-minute commitment and touch the work surface.',
+  'Review the last note you left and define the next micro-action.',
+  'Clear everything off your desk except what this block needs.'
 ];
+
+const PILLAR_STYLES = {
+  masters: { label: 'Masters', className: 'bg-pulsar/15 text-nova border-pulsar/40' },
+  research: { label: 'Research', className: 'bg-aurora/15 text-aurora border-aurora/40' },
+  income: { label: 'Income', className: 'bg-gold/15 text-gold border-gold/40' },
+  health: { label: 'Health', className: 'bg-emerald/15 text-emerald border-emerald/40' },
+  other: { label: 'Admin', className: 'bg-cosmic text-starlight border-cosmic' }
+};
+
+const MODE_META = {
+  hyperfocus: {
+    label: 'Hyperfocus Day',
+    badgeClass: 'bg-gold/15 text-gold border-gold',
+    icon: Flame,
+    description: '1 primary deep-work anchor (~80% focus) + 2 small support tasks.'
+  },
+  maintenance: {
+    label: 'Maintenance Day',
+    badgeClass: 'bg-pulsar/15 text-nova border-pulsar',
+    icon: Shield,
+    description: 'Deep-work anchor paused. Clear 3 low-load admin or upkeep sweeps.'
+  },
+  recovery: {
+    label: 'Recovery Day',
+    badgeClass: 'bg-emerald/15 text-emerald border-emerald',
+    icon: BatteryCharging,
+    description: 'Rest and recovery active. Keep commitments light and restorative.'
+  }
+};
+
+function toLocalDateStr(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getTomorrowDateStr(todayStr) {
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const next = new Date(y, m - 1, d + 1);
+  return toLocalDateStr(next);
+}
+
+function formatMinutesToClock(totalMin) {
+  const clamped = Math.max(0, Math.min(24 * 60, Math.round(totalMin)));
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function formatDuration(mins) {
+  const safe = Math.max(0, Math.round(mins || 0));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+function getTaskMinutes(task) {
+  const val = task?.estimated_minutes ?? task?.time_estimate_minutes ?? 30;
+  return typeof val === 'number' && val > 0 ? val : 30;
+}
+
+function formatTimer(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function buildFocusWindowRange(todayStr, windows, durationMin) {
+  const safeDuration = Math.max(25, Math.min(180, durationMin || 60));
+  const matching = (windows || []).find((w) => w.durationMin >= safeDuration);
+  const fallbackLongest = (windows || []).reduce(
+    (best, w) => (!best || w.durationMin > best.durationMin ? w : best),
+    null
+  );
+  const chosen = matching || fallbackLongest;
+
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const startMin = chosen ? chosen.startMin : 9 * 60;
+  const actualDuration = chosen && chosen.durationMin < safeDuration
+    ? Math.max(25, chosen.durationMin)
+    : safeDuration;
+
+  const startDate = new Date(y, m - 1, d, Math.floor(startMin / 60), startMin % 60, 0, 0);
+  const endDate = new Date(startDate.getTime() + actualDuration * 60 * 1000);
+
+  return {
+    startIso: startDate.toISOString(),
+    endIso: endDate.toISOString(),
+    label: `${formatMinutesToClock(startMin)} - ${formatMinutesToClock(startMin + actualDuration)}`
+  };
+}
+
+function readSnapshotFallback() {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function TodaysTasksShuffle() {
   const { user } = useAuth();
-  const { tasks, loading, error, refetch } = useWSJFScore();
-  
-  useEffect(() => {
-    console.log('[TodaysTasksShuffle] Component mounted / refetching (Data loading via useWSJFScore)');
-  }, [loading]);
+  const {
+    syncedEvents,
+    isSyncing,
+    lastSyncedAt,
+    syncNow,
+    createPolarisFocusBlock
+  } = useGoogleCalendarSync();
 
-  const [selectedDay, setSelectedDay] = useState(getCurrentWeekdayId());
-  const [weekdayCapacities, setWeekdayCapacities] = useState({
-    monday: 240,
-    tuesday: 240,
-    wednesday: 240,
-    thursday: 240,
-    friday: 240,
-    saturday: 180,
-    sunday: 180,
-  });
+  const [tasks, setTasks] = useState([]);
+  const [milestones, setMilestones] = useState([]);
+  const [calendarEvents, setCalendarEvents] = useState([]);
+  const [dayStates, setDayStates] = useState([]);
+  const [pomodoroLogs, setPomodoroLogs] = useState([]);
+  const [latestSnapshot, setLatestSnapshot] = useState(() => readSnapshotFallback());
+  const [loading, setLoading] = useState(true);
 
-  const [scheduledDays, setScheduledDays] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('polaris_task_scheduled_days') || '{}');
-    } catch {
-      return {};
-    }
-  });
-
-  const [shuffleSeed, setShuffleSeed] = useState(0);
   const [activeTask, setActiveTask] = useState(null);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [activeCue, setActiveCue] = useState('');
-  const [showScores, setShowScores] = useState(false);
 
-  const currentTodayId = useMemo(() => getCurrentWeekdayId(), []);
+  const [gcalStatus, setGcalStatus] = useState(null);
+  const [isBlockingGcal, setIsBlockingGcal] = useState(false);
+  const [isUpdatingMode, setIsUpdatingMode] = useState(false);
+  const [mutatingTaskId, setMutatingTaskId] = useState(null);
 
-  const dayTasks = useMemo(() => {
-    if (!tasks || tasks.length === 0) return [];
+  const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
+  const tomorrowStr = useMemo(() => getTomorrowDateStr(todayStr), [todayStr]);
 
-    const explicitlyAssigned = tasks.filter(t => (scheduledDays[t.id] || t.scheduled_day) === selectedDay && isOpenTask(t) && !t.parent_task_id);
-    const unassigned = tasks.filter(t => !(scheduledDays[t.id] || t.scheduled_day) && isOpenTask(t) && !t.parent_task_id);
-
-    const combined = [...explicitlyAssigned];
-
-    const scoredUnassigned = unassigned.map((t) => {
-      const jitter = shuffleSeed > 0 ? (Math.random() * 0.3 - 0.15) : 0;
-      return {
-        ...t,
-        effectiveScore: Math.max(0, t.wsjfScore + jitter),
-      };
-    }).sort((a, b) => b.effectiveScore - a.effectiveScore);
-
-    const targetCapacity = weekdayCapacities[selectedDay] || 240;
-    let currentMins = combined.reduce((sum, t) => sum + (t.estimated_minutes || 30), 0);
-
-    for (const task of scoredUnassigned) {
-      const taskDuration = task.estimated_minutes || 30;
-      if (currentMins + taskDuration <= targetCapacity || combined.length === 0) {
-        combined.push({
-          ...task,
-          effectiveDuration: taskDuration,
-          isPlaceholder: !task.estimated_minutes,
-        });
-        currentMins += taskDuration;
-      }
+  const loadCockpitData = useCallback(async () => {
+    if (!user?.id) {
+      setLoading(false);
+      return;
     }
 
-    return combined;
-  }, [tasks, selectedDay, shuffleSeed, weekdayCapacities, scheduledDays]);
+    try {
+      const [
+        tasksRes,
+        milestonesRes,
+        eventsRes,
+        dayStateRes,
+        pomoRes
+      ] = await Promise.all([
+        offlineSelect('tasks', { user_id: user.id }),
+        offlineSelect('milestones', { user_id: user.id }),
+        offlineSelect('calendar_events', { user_id: user.id }),
+        offlineSelect('day_state', { user_id: user.id }),
+        offlineSelect('pomodoro_logs', { user_id: user.id })
+      ]);
 
-  const dayAllocatedMinutes = useMemo(() => {
-    return dayTasks.reduce((sum, t) => sum + (t.estimated_minutes || 30), 0);
-  }, [dayTasks]);
+      setTasks(tasksRes?.data || []);
+      setMilestones(milestonesRes?.data || []);
+      setCalendarEvents(eventsRes?.data || []);
+      setDayStates(dayStateRes?.data || []);
+      setPomodoroLogs(pomoRes?.data || []);
 
-  const handleShuffle = () => {
-    setShuffleSeed((prev) => prev + 1);
-  };
+      if (supabase?.from) {
+        try {
+          const { data: snapRows, error: snapErr } = await supabase
+            .from('workload_snapshots')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('snapshot_date', { ascending: false })
+            .limit(1);
 
-  const assignTaskToWeekday = (taskId, weekdayId) => {
-    setScheduledDays(prev => {
-      const next = { ...prev, [taskId]: weekdayId };
-      localStorage.setItem('polaris_task_scheduled_days', JSON.stringify(next));
-      return next;
-    });
-  };
+          if (!snapErr && Array.isArray(snapRows) && snapRows.length > 0) {
+            setLatestSnapshot(snapRows[0]);
+            try {
+              localStorage.setItem(SNAPSHOT_STORAGE_KEY, JSON.stringify(snapRows[0]));
+            } catch {
+              // ignore storage quota issues
+            }
+          }
+        } catch {
+          // keep localStorage fallback
+        }
+      }
+    } catch (err) {
+      console.error('[TodaysTasksShuffle] Failed to load cockpit data:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id]);
 
   useEffect(() => {
-    let interval = null;
-    if (isTimerRunning) {
-      interval = setInterval(() => setTimerSeconds((s) => s + 1), 1000);
-    } else {
-      clearInterval(interval);
-    }
+    loadCockpitData();
+  }, [loadCockpitData]);
+
+  useEffect(() => {
+    const handleChanged = () => {
+      loadCockpitData();
+    };
+    window.addEventListener('polaris-tasks-changed', handleChanged);
+    return () => window.removeEventListener('polaris-tasks-changed', handleChanged);
+  }, [loadCockpitData]);
+
+  useEffect(() => {
+    if (!isTimerRunning) return undefined;
+    const interval = setInterval(() => {
+      setTimerSeconds((s) => s + 1);
+    }, 1000);
     return () => clearInterval(interval);
   }, [isTimerRunning]);
 
-  const handleStartTask = (task) => {
+  const effectiveEvents = useMemo(() => {
+    return calendarEvents.length > 0 ? calendarEvents : (syncedEvents || []);
+  }, [calendarEvents, syncedEvents]);
+
+  const milestonesById = useMemo(() => {
+    const map = {};
+    for (const m of milestones) {
+      if (m?.id) map[m.id] = m;
+    }
+    return map;
+  }, [milestones]);
+
+  const todayDayState = useMemo(() => {
+    return (dayStates || []).find((row) => row.day === todayStr) || null;
+  }, [dayStates, todayStr]);
+
+  const freeWindowInfo = useMemo(() => {
+    return computeDayFreeWindows({
+      dateStr: todayStr,
+      calendarEvents: effectiveEvents,
+      focusStartHour: DEFAULT_WAKING_WINDOW.startHour,
+      focusEndHour: DEFAULT_WAKING_WINDOW.endHour,
+      entryBufferMin: DEFAULT_WAKING_WINDOW.entryBufferMin,
+      exitBufferMin: DEFAULT_WAKING_WINDOW.exitBufferMin
+    });
+  }, [todayStr, effectiveEvents]);
+
+  const burstAndMode = useMemo(() => {
+    const completedTasks = tasks.filter((t) => t.status === 'done');
+    const rubricFlags = Array.isArray(latestSnapshot?.active_flags)
+      ? latestSnapshot.active_flags
+      : [];
+
+    return computeBurstAndMode({
+      todayStr,
+      pomodoroLogs,
+      completedTasks,
+      dayStateRow: todayDayState,
+      rubricFlags
+    });
+  }, [todayStr, pomodoroLogs, tasks, todayDayState, latestSnapshot]);
+
+  const { anchorTask, supportTasks } = useMemo(() => {
+    const openTopLevel = tasks.filter(
+      (t) => isOpenTask(t) && !t.parent_task_id && t.status !== 'parked'
+    );
+
+    const ranked = openTopLevel
+      .map((t) => {
+        const wsjf = computeWSJFScore(t).score;
+        let boost = 0;
+        if (t.deadline && t.deadline <= todayStr) boost += 3;
+        else if (t.deadline && t.deadline === tomorrowStr) boost += 1.5;
+        if (t.status === 'in_progress') boost += 1;
+        return {
+          ...t,
+          rankScore: wsjf + boost,
+          durationMin: getTaskMinutes(t),
+          pillar: classifyPillar(t, milestonesById)
+        };
+      })
+      .sort((a, b) => b.rankScore - a.rankScore);
+
+    if (burstAndMode.dayMode === 'maintenance' || burstAndMode.dayMode === 'recovery') {
+      const sweepPool = [...ranked].sort((a, b) => {
+        const aIsLow = a.mental_load === 'low' || a.durationMin <= 30 || a.category === 'reminders' || a.category === 'upkeep';
+        const bIsLow = b.mental_load === 'low' || b.durationMin <= 30 || b.category === 'reminders' || b.category === 'upkeep';
+        if (aIsLow !== bIsLow) return aIsLow ? -1 : 1;
+        return b.rankScore - a.rankScore;
+      });
+      return {
+        anchorTask: null,
+        supportTasks: sweepPool.slice(0, 3)
+      };
+    }
+
+    const anchorCandidates = ranked.filter(
+      (t) => t.mental_load === 'high' || t.mental_load === 'medium' || t.durationMin >= 45
+    );
+    const chosenAnchor = anchorCandidates[0] || ranked[0] || null;
+
+    const remaining = ranked.filter((t) => !chosenAnchor || t.id !== chosenAnchor.id);
+    const adminCandidates = remaining.filter(
+      (t) => t.mental_load === 'low' || t.durationMin <= 30 || t.category === 'reminders' || t.category === 'upkeep'
+    );
+    const chosenSupport = [...adminCandidates];
+    for (const candidate of remaining) {
+      if (chosenSupport.length >= 2) break;
+      if (!chosenSupport.some((item) => item.id === candidate.id)) {
+        chosenSupport.push(candidate);
+      }
+    }
+
+    return {
+      anchorTask: chosenAnchor,
+      supportTasks: chosenSupport.slice(0, 2)
+    };
+  }, [tasks, todayStr, tomorrowStr, milestonesById, burstAndMode.dayMode]);
+
+  const suggestedAnchorWindow = useMemo(() => {
+    if (!anchorTask) return null;
+    return buildFocusWindowRange(todayStr, freeWindowInfo.windows, anchorTask.durationMin);
+  }, [anchorTask, todayStr, freeWindowInfo.windows]);
+
+  const handleSetDayMode = async (targetMode) => {
+    if (!user?.id || isUpdatingMode) return;
+    setIsUpdatingMode(true);
+    try {
+      const payload = {
+        ...(todayDayState?.id ? { id: todayDayState.id } : {}),
+        user_id: user.id,
+        day: todayStr,
+        energy_tier: targetMode === 'recovery' ? 'Unwell' : targetMode === 'maintenance' ? 'Low' : 'High',
+        unwell: targetMode === 'recovery',
+        updated_at: new Date().toISOString()
+      };
+      await offlineUpsert('day_state', payload);
+      await loadCockpitData();
+    } catch (err) {
+      console.error('[TodaysTasksShuffle] Failed to update day_state:', err);
+    } finally {
+      setIsUpdatingMode(false);
+    }
+  };
+
+  const handleStartFocus = (task) => {
     setActiveTask(task);
     setTimerSeconds(0);
     setIsTimerRunning(true);
@@ -152,343 +384,522 @@ export default function TodaysTasksShuffle() {
   };
 
   const handleMarkDone = async (task) => {
+    if (!user?.id || !task?.id) return;
+    setMutatingTaskId(task.id);
     try {
-      const { error } = await offlineUpdate('tasks', { id: task.id, user_id: user?.id }, { status: 'done' });
-
+      const { error } = await offlineUpdate(
+        'tasks',
+        { id: task.id, user_id: user.id },
+        { status: 'done' }
+      );
       if (error) throw error;
 
-      if (activeTask && activeTask.id === task.id) {
+      if (activeTask?.id === task.id) {
         setActiveTask(null);
         setIsTimerRunning(false);
       }
-
-      refetch();
+      await loadCockpitData();
     } catch (err) {
-      console.error('Error marking task done:', err);
+      console.error('[TodaysTasksShuffle] Error marking task done:', err);
+    } finally {
+      setMutatingTaskId(null);
     }
   };
 
-  const formatTimer = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  const handleDeferTomorrow = async (task) => {
+    if (!user?.id || !task?.id) return;
+    setMutatingTaskId(task.id);
+    try {
+      const { error } = await offlineUpdate(
+        'tasks',
+        { id: task.id, user_id: user.id },
+        { deadline: tomorrowStr }
+      );
+      if (error) throw error;
+      await loadCockpitData();
+    } catch (err) {
+      console.error('[TodaysTasksShuffle] Error deferring task:', err);
+    } finally {
+      setMutatingTaskId(null);
+    }
   };
 
+  const handleParkTask = async (task) => {
+    if (!user?.id || !task?.id) return;
+    setMutatingTaskId(task.id);
+    try {
+      const { error } = await offlineUpdate(
+        'tasks',
+        { id: task.id, user_id: user.id },
+        { status: 'parked', quadrant: null }
+      );
+      if (error) throw error;
+
+      if (activeTask?.id === task.id) {
+        setActiveTask(null);
+        setIsTimerRunning(false);
+      }
+      await loadCockpitData();
+    } catch (err) {
+      console.error('[TodaysTasksShuffle] Error parking task:', err);
+    } finally {
+      setMutatingTaskId(null);
+    }
+  };
+
+  const handleBlockInGCal = async (task) => {
+    if (!task || isBlockingGcal) return;
+    setIsBlockingGcal(true);
+    setGcalStatus(null);
+    try {
+      const windowRange = buildFocusWindowRange(todayStr, freeWindowInfo.windows, task.durationMin);
+      const result = await createPolarisFocusBlock({
+        title: task.title,
+        startIso: windowRange.startIso,
+        endIso: windowRange.endIso,
+        description: `Polaris Hyperfocus Anchor (${task.pillar || 'focus'})`
+      });
+
+      if (result?.error) {
+        setGcalStatus({ type: 'error', message: result.error });
+      } else {
+        setGcalStatus({
+          type: 'success',
+          message: `Blocked on Polaris calendar (${windowRange.label})`
+        });
+        await loadCockpitData();
+      }
+    } catch (err) {
+      setGcalStatus({
+        type: 'error',
+        message: err?.message || 'Unable to create Google Calendar focus block.'
+      });
+    } finally {
+      setIsBlockingGcal(false);
+    }
+  };
+
+  const modeInfo = MODE_META[burstAndMode.dayMode] || MODE_META.hyperfocus;
+  const ModeIcon = modeInfo.icon;
+
+  const wakingTotalMin = Math.max(
+    1,
+    Math.round((DEFAULT_WAKING_WINDOW.endHour - DEFAULT_WAKING_WINDOW.startHour) * 60)
+  );
+  const freePct = Math.min(100, Math.max(0, Math.round((freeWindowInfo.freeMinutes / wakingTotalMin) * 100)));
+  const busyPct = 100 - freePct;
+
+  const longestWindowObj = useMemo(() => {
+    if (!freeWindowInfo.windows || freeWindowInfo.windows.length === 0) return null;
+    return freeWindowInfo.windows.reduce(
+      (best, w) => (!best || w.durationMin > best.durationMin ? w : best),
+      null
+    );
+  }, [freeWindowInfo.windows]);
+
   return (
-    <div className="w-full min-h-full bg-transparent text-starlight font-body p-4 sm:p-6 md:p-8 pb-32 selection:bg-gold selection:text-black">
-      
-      {/* Header Bar */}
-      <div className="max-w-5xl mx-auto mb-6 border-b border-pulsar/30 pb-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <CalendarDays className="w-5 h-5 text-gold" />
+    <div className="w-full min-h-full bg-void text-starlight font-body p-4 sm:p-6 md:p-8 pb-32 selection:bg-gold selection:text-void">
+      <div className="max-w-5xl mx-auto space-y-5">
+        {/* Cockpit Header & Rhythm Mode */}
+        <header className="bg-nebula border border-cosmic rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-mono font-bold ${modeInfo.badgeClass}`}>
+                <ModeIcon className="w-3.5 h-3.5" />
+                <span>{modeInfo.label}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stardust border border-cosmic text-xs font-mono text-starlight">
+                Burst: {burstAndMode.burstStreak}d
+              </span>
+              <span className="text-xs font-mono text-dim">{todayStr}</span>
+            </div>
             <h1 className="font-display text-lg sm:text-xl font-bold text-starlight">
-              Day Planner <span className="text-gold font-mono text-base">/</span> Weekday Memory
+              Today&apos;s Hyperfocus Anchor &amp; Rhythm
             </h1>
-          </div>
-          <p className="text-xs sm:text-sm font-body text-nova/60 italic mt-1">
-            Plan and tweak your daily capacity per weekday. Ready for Calendar & Reminder sync.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={() => setShowScores(!showScores)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold transition-all glass border ${
-              showScores
-                ? 'bg-gold/20 border-gold text-gold '
-                : 'border-pulsar/40 text-nova/60 hover:text-starlight'
-            }`}
-          >
-            {showScores ? 'HIDE SCORES' : 'SHOW SCORES'}
-          </button>
-
-          <button
-            onClick={handleShuffle}
-            disabled={loading || tasks.length === 0}
-            className="bg-gold hover:bg-gold/90 disabled:opacity-50 text-void font-display text-xs sm:text-sm px-4 py-2 rounded-full flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
-          >
-            <Shuffle className="w-4 h-4" />
-            <span>SHUFFLE {WEEKDAYS.find(w => w.id === selectedDay)?.short}</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="max-w-5xl mx-auto space-y-6">
-        
-        {/* ==================================================================== */}
-        {/* Weekday Memory Selector Capsule Strip                                */}
-        {/* ==================================================================== */}
-        <section className="glass border border-pulsar/30 rounded-xl p-3 sm:p-5 shadow-2xl">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-mono uppercase tracking-wider text-starlight flex items-center gap-1.5">
-              <Star className="w-4 h-4 text-gold fill-current" /> Weekday Memory Slots
-            </span>
-
-            <span className="inline-flex items-center gap-1 text-xs font-mono text-pulsar bg-pulsar/10 border border-pulsar/30 px-3 py-1 rounded-full">
-              <Share2 className="w-3 h-3" /> Ready for Calendar & Reminders Sync
-            </span>
+            <p className="text-xs text-dim">
+              {burstAndMode.reason || modeInfo.description}
+            </p>
           </div>
 
-          {/* Capsule Pills */}
-          <div className="grid grid-cols-7 gap-2">
-            {WEEKDAYS.map((day) => {
-              const isSelected = selectedDay === day.id;
-              const isToday = currentTodayId === day.id;
-              const cap = weekdayCapacities[day.id] || 240;
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center bg-stardust border border-cosmic rounded-lg p-1 gap-1">
+              {['hyperfocus', 'maintenance', 'recovery'].map((modeKey) => {
+                const active = burstAndMode.dayMode === modeKey;
+                const label = modeKey === 'hyperfocus' ? 'Hyperfocus' : modeKey === 'maintenance' ? 'Maintenance' : 'Recovery';
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    disabled={isUpdatingMode}
+                    onClick={() => handleSetDayMode(modeKey)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                      active
+                        ? modeKey === 'hyperfocus'
+                          ? 'bg-gold text-void font-bold'
+                          : modeKey === 'maintenance'
+                          ? 'bg-pulsar text-void font-bold'
+                          : 'bg-emerald text-void font-bold'
+                        : 'text-dim hover:text-starlight'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
 
-              return (
-                <button
-                  key={day.id}
-                  onClick={() => setSelectedDay(day.id)}
-                  className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-cosmic border-gold text-starlight  font-bold scale-[1.03]'
-                      : isToday
-                      ? 'glass border-pulsar/40 text-starlight hover:border-gold'
-                      : 'glass border-pulsar/30 text-nova/60 hover:text-starlight hover:border-blue-900/40'
-                  }`}
-                >
-                  <span className="font-display text-xs">{day.short}</span>
-                  {isToday && (
-                    <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full mt-1 ${isSelected ? 'bg-gold text-void font-bold' : 'bg-pulsar/20 text-pulsar'}`}>
-                      Today
-                    </span>
-                  )}
-                  <span className={`text-[9px] font-mono mt-1 ${isSelected ? 'text-gold' : 'text-nova/60'}`}>
-                    {cap}m
-                  </span>
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-morning-focus'))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stardust border border-cosmic text-xs font-mono text-[#fbbf24] hover:border-[#fbbf24] transition-colors cursor-pointer"
+            >
+              <Target className="w-3.5 h-3.5" />
+              <span>Set Today&apos;s Focus</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-eod-checkin'))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stardust border border-cosmic text-xs font-mono text-starlight hover:border-[#fbbf24] transition-colors cursor-pointer"
+            >
+              <Moon className="w-3.5 h-3.5 text-[#fbbf24]" />
+              <span>EOD Wrap</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => syncNow()}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stardust border border-cosmic text-xs font-mono text-starlight hover:border-gold transition-colors cursor-pointer disabled:opacity-50"
+              title={lastSyncedAt ? `Last synced at ${lastSyncedAt}` : 'Sync Google Calendar'}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-gold' : 'text-nova'}`} />
+              <span>{isSyncing ? 'Syncing...' : 'Sync GCal'}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* True Free Window Bar */}
+        <section className="bg-nebula border border-cosmic rounded-xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-emerald" />
+              <h2 className="text-xs font-mono uppercase tracking-wider text-starlight font-bold">
+                Today&apos;s True Free Window
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <span className="text-emerald font-bold">
+                {formatDuration(freeWindowInfo.freeMinutes)} free
+              </span>
+              <span className="text-dim">
+                {formatDuration(freeWindowInfo.busyMinutes)} busy + buffers
+              </span>
+              <span className="text-dim">
+                Buffers: {DEFAULT_WAKING_WINDOW.entryBufferMin}m entry / {DEFAULT_WAKING_WINDOW.exitBufferMin}m exit
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full h-3 rounded-full bg-stardust border border-cosmic overflow-hidden flex">
+            <div
+              className="h-full bg-emerald transition-all duration-300"
+              style={{ width: `${freePct}%` }}
+            />
+            <div
+              className="h-full bg-cosmic transition-all duration-300"
+              style={{ width: `${busyPct}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-starlight">
+              Longest uninterrupted:{' '}
+              <strong className="text-gold">
+                {longestWindowObj
+                  ? `${formatMinutesToClock(longestWindowObj.startMin)} - ${formatMinutesToClock(longestWindowObj.endMin)} (${formatDuration(longestWindowObj.durationMin)})`
+                  : `${formatDuration(freeWindowInfo.longestWindowMin)}`}
+              </strong>
+            </span>
+            <span className="text-dim">
+              Waking window: {formatMinutesToClock(DEFAULT_WAKING_WINDOW.startHour * 60)} - {formatMinutesToClock(DEFAULT_WAKING_WINDOW.endHour * 60)}
+            </span>
           </div>
         </section>
 
-        {/* Day Chunking & Time Spending Pie Chart */}
-        <DayChunker tasks={tasks} selectedDay={selectedDay} onRefreshTasks={refetch} />
+        {/* Inline Active Focus Timer Banner */}
+        {activeTask && (
+          <section className="bg-stardust border-2 border-gold rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-gold animate-pulse" />
+                  <span className="text-xs font-mono uppercase tracking-wider text-gold font-bold">
+                    Focus Active
+                  </span>
+                </div>
+                <h3 className="text-base font-bold text-starlight">{activeTask.title}</h3>
+                {activeCue && (
+                  <p className="text-xs text-starlight bg-void border border-cosmic rounded-lg px-3 py-1.5 flex items-center gap-2">
+                    <Zap className="w-3.5 h-3.5 text-gold shrink-0" />
+                    <span>{activeCue}</span>
+                  </p>
+                )}
+              </div>
 
-        {/* Launch Pad Active Banner */}
-        <AnimatePresence>
-          {activeTask && (
-            <motion.section
-              initial={{ opacity: 0, y: -12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              className="relative rounded-xl p-5 glass border-2 border-gold  overflow-hidden"
-            >
-              <div
-                className="absolute top-0 left-0 bottom-0 bg-gold/10 transition-all duration-1000 pointer-events-none"
-                style={{
-                  width: `${Math.min(100, (timerSeconds / ((activeTask.estimated_minutes || 30) * 60)) * 100)}%`,
-                }}
-              />
+              <div className="flex items-center gap-3">
+                <div className="text-right font-mono">
+                  <div className="text-2xl font-bold text-gold">{formatTimer(timerSeconds)}</div>
+                  <div className="text-[11px] text-dim">Est: {getTaskMinutes(activeTask)}m</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTimerRunning((r) => !r)}
+                  className="p-2.5 rounded-lg bg-void border border-cosmic text-starlight hover:border-gold cursor-pointer"
+                  aria-label={isTimerRunning ? 'Pause focus timer' : 'Resume focus timer'}
+                >
+                  {isTimerRunning ? <Pause className="w-4 h-4 text-gold" /> : <Play className="w-4 h-4 text-emerald" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleMarkDone(activeTask)}
+                  className="px-3.5 py-2 rounded-lg bg-emerald text-void font-mono text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Mark Done</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
 
-              <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-                <div>
+        {/* Main Cockpit Slots */}
+        {loading ? (
+          <div className="bg-nebula border border-cosmic rounded-xl p-8 text-center text-xs font-mono text-dim">
+            Loading today&apos;s rhythm cockpit...
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* Slot 1: Hyperfocus Anchor (or Maintenance/Recovery Notice) */}
+            {burstAndMode.dayMode === 'hyperfocus' ? (
+              <section className="bg-nebula border-2 border-gold rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-gold animate-ping" />
-                    <span className="text-xs font-mono uppercase tracking-widest text-gold font-bold">
-                      Launch Pad Active - {WEEKDAYS.find(w => w.id === selectedDay)?.label}
+                    <Sparkles className="w-4 h-4 text-gold" />
+                    <span className="text-xs font-mono uppercase tracking-wider text-gold font-bold">
+                      Slot 1 - Hyperfocus Anchor (~80% Focus)
                     </span>
                   </div>
-                  <h2 className="text-xl sm:text-sm font-body font-bold text-starlight mt-1">
-                    {activeTask.title}
-                  </h2>
-
-                  {activeCue && (
-                    <div className="mt-2 text-xs bg-gold/15 border border-gold/50 text-starlight px-3 py-1.5 rounded-xl flex items-center gap-2 font-body">
-                      <Zap className="w-3.5 h-3.5 text-gold shrink-0" />
-                      <span><strong>First Step:</strong> {activeCue}</span>
-                    </div>
+                  {suggestedAnchorWindow && (
+                    <span className="text-xs font-mono text-gold bg-void border border-gold/40 px-2.5 py-0.5 rounded-md">
+                      Window: {suggestedAnchorWindow.label}
+                    </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <div className="text-2xl font-mono font-bold text-gold">
-                      {formatTimer(timerSeconds)}
-                    </div>
-                    <div className="text-[11px] font-mono text-nova/60">
-                      Est: {activeTask.estimated_minutes || 30}m
-                    </div>
-                  </div>
+                {anchorTask ? (
+                  <>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-display font-bold text-starlight">
+                          {anchorTask.title}
+                        </h3>
+                        <span
+                          className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${
+                            (PILLAR_STYLES[anchorTask.pillar] || PILLAR_STYLES.other).className
+                          }`}
+                        >
+                          {(PILLAR_STYLES[anchorTask.pillar] || PILLAR_STYLES.other).label}
+                        </span>
+                      </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setIsTimerRunning(!isTimerRunning)}
-                      className="p-2.5 rounded-xl glass border border-pulsar/40 text-starlight hover:border-gold transition-all"
-                    >
-                      {isTimerRunning ? <Pause className="w-4 h-4 text-gold" /> : <Play className="w-4 h-4 text-emerald" />}
-                    </button>
-                    <button
-                      onClick={() => handleMarkDone(activeTask)}
-                      className="bg-emerald hover:bg-emerald/90 text-void font-display text-xs px-4 py-2.5 rounded-xl flex items-center gap-1.5 transition-all shadow-md active:scale-95 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Mark Done</span>
-                    </button>
-                  </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-dim">
+                        <span className="bg-stardust border border-cosmic px-2.5 py-1 rounded-md text-starlight">
+                          {anchorTask.durationMin}m
+                        </span>
+                        <span className="bg-stardust border border-cosmic px-2.5 py-1 rounded-md capitalize">
+                          Load: {anchorTask.mental_load || 'medium'}
+                        </span>
+                        {anchorTask.deadline && (
+                          <span className="bg-stardust border border-cosmic px-2.5 py-1 rounded-md flex items-center gap-1">
+                            <Calendar className="w-3 h-3 text-gold" />
+                            <span>Due {anchorTask.deadline}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {gcalStatus && (
+                      <div
+                        className={`text-xs font-mono px-3 py-2 rounded-lg border flex items-center gap-2 ${
+                          gcalStatus.type === 'error'
+                            ? 'bg-danger/10 border-danger text-danger'
+                            : 'bg-emerald/10 border-emerald text-emerald'
+                        }`}
+                      >
+                        {gcalStatus.type === 'error' && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{gcalStatus.message}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleBlockInGCal(anchorTask)}
+                        disabled={isBlockingGcal}
+                        className="px-3.5 py-2 rounded-lg bg-stardust border border-gold text-gold hover:bg-gold hover:text-void font-mono text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        <span>{isBlockingGcal ? 'Blocking...' : 'Block in GCal'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleStartFocus(anchorTask)}
+                        className="px-3.5 py-2 rounded-lg bg-gold text-void hover:bg-gold-dim font-mono text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Start Focus</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={mutatingTaskId === anchorTask.id}
+                        onClick={() => handleMarkDone(anchorTask)}
+                        className="px-3 py-2 rounded-lg bg-emerald/15 border border-emerald text-emerald hover:bg-emerald hover:text-void font-mono text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Mark Done</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={mutatingTaskId === anchorTask.id}
+                        onClick={() => handleDeferTomorrow(anchorTask)}
+                        className="px-3 py-2 rounded-lg bg-stardust border border-cosmic text-starlight hover:border-nova font-mono text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5 text-nova" />
+                        <span>Defer Tomorrow</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={mutatingTaskId === anchorTask.id}
+                        onClick={() => handleParkTask(anchorTask)}
+                        className="px-3 py-2 rounded-lg bg-stardust border border-cosmic text-dim hover:text-starlight hover:border-danger font-mono text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Park</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs font-mono text-dim">
+                    No open tasks available for today&apos;s Hyperfocus Anchor. Add or unpark a task to begin.
+                  </p>
+                )}
+              </section>
+            ) : (
+              <section className="bg-nebula border border-pulsar/50 rounded-xl p-4 sm:p-5 flex items-start gap-3">
+                <ModeIcon className="w-5 h-5 text-nova shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h2 className="text-sm font-display font-bold text-starlight">
+                    {modeInfo.label} Active - Heavy Anchor Paused
+                  </h2>
+                  <p className="text-xs text-dim">
+                    {modeInfo.description} Switch to Hyperfocus above if you intentionally want a deep-work anchor.
+                  </p>
                 </div>
+              </section>
+            )}
+
+            {/* Slots 2-3 (or 3 Maintenance Sweep Tasks) */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-mono uppercase tracking-wider text-starlight font-bold">
+                  {burstAndMode.dayMode === 'hyperfocus'
+                    ? 'Slots 2-3 - Admin & Support Tasks'
+                    : 'Maintenance Sweep (3 Low-Load Tasks)'}
+                </h2>
+                <span className="text-xs font-mono text-dim">
+                  {supportTasks.length} {supportTasks.length === 1 ? 'task' : 'tasks'}
+                </span>
               </div>
-            </motion.section>
-          )}
-        </AnimatePresence>
 
-        {/* Selected Weekday Capacity Controls */}
-        <div className="glass border border-pulsar/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
-          <div className="flex items-center gap-3">
-            <span className="text-nova/60">
-              Capacity for <strong className="text-starlight font-display">{WEEKDAYS.find(w => w.id === selectedDay)?.label}</strong>:
-            </span>
-            <span className="font-bold text-gold">
-              {dayAllocatedMinutes}m / {weekdayCapacities[selectedDay] || 240}m
-            </span>
-            <span className="text-nova/60">
-              ({Math.round((dayAllocatedMinutes / (weekdayCapacities[selectedDay] || 240)) * 100)}% filled)
-            </span>
-          </div>
+              {supportTasks.length === 0 ? (
+                <div className="bg-nebula border border-cosmic rounded-xl p-6 text-center text-xs font-mono text-dim">
+                  No open support or maintenance tasks queued right now.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {supportTasks.map((task, idx) => {
+                    const pillarStyle = PILLAR_STYLES[task.pillar] || PILLAR_STYLES.other;
+                    const slotLabel = burstAndMode.dayMode === 'hyperfocus'
+                      ? `Slot ${idx + 2}`
+                      : `Sweep ${idx + 1}`;
+                    return (
+                      <div
+                        key={task.id}
+                        className="bg-nebula border border-cosmic rounded-xl p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-mono text-dim uppercase">{slotLabel}</span>
+                            <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${pillarStyle.className}`}>
+                              {pillarStyle.label}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-semibold text-starlight">{task.title}</h3>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-dim">
+                            <span className="bg-stardust border border-cosmic px-2 py-0.5 rounded">
+                              {task.durationMin}m
+                            </span>
+                            {task.deadline && (
+                              <span className="bg-stardust border border-cosmic px-2 py-0.5 rounded">
+                                {task.deadline}
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-nova/60">Adjust Budget:</span>
-            <select
-              value={weekdayCapacities[selectedDay] || 240}
-              onChange={(e) => {
-                const val = parseInt(e.target.value, 10);
-                setWeekdayCapacities(prev => ({ ...prev, [selectedDay]: val }));
-              }}
-              className="bg-void border border-pulsar/40 text-xs font-mono font-bold text-gold rounded-lg px-2.5 py-1 outline-none cursor-pointer"
-            >
-              <option value={120}>2h (120m)</option>
-              <option value={180}>3h (180m)</option>
-              <option value={240}>4h (240m)</option>
-              <option value={300}>5h (300m)</option>
-              <option value={360}>6h (360m)</option>
-              <option value={480}>8h (480m)</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Task Cards Stack */}
-        {loading ? (
-          <div className="p-12 text-center text-sm text-nova/60 glass border border-pulsar/30 rounded-xl font-body">
-            Loading weekday schedule & scoring tasks...
-          </div>
-        ) : dayTasks.length === 0 ? (
-          <div className="p-12 text-center text-sm text-nova/60 glass border border-pulsar/30 rounded-xl font-body italic">
-            No tasks planned for {WEEKDAYS.find(w => w.id === selectedDay)?.label} yet. Select another day or dump new tasks in the TASK VOMIT!
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <AnimatePresence>
-              {dayTasks.map((task, index) => (
-                <WeekdayTaskCard
-                  key={task.id}
-                  task={task}
-                  rank={index + 1}
-                  showScore={showScores}
-                  selectedDay={selectedDay}
-                  taskScheduledDay={scheduledDays[task.id] || task.scheduled_day}
-                  isActive={activeTask && activeTask.id === task.id}
-                  onStart={() => handleStartTask(task)}
-                  onMarkDone={() => handleMarkDone(task)}
-                  onAssignDay={(dayId) => assignTaskToWeekday(task.id, dayId)}
-                />
-              ))}
-            </AnimatePresence>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            disabled={mutatingTaskId === task.id}
+                            onClick={() => handleMarkDone(task)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald/15 border border-emerald text-emerald hover:bg-emerald hover:text-void font-mono text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Done</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={mutatingTaskId === task.id}
+                            onClick={() => handleDeferTomorrow(task)}
+                            className="px-2.5 py-1.5 rounded-lg bg-stardust border border-cosmic text-starlight hover:border-nova font-mono text-xs flex items-center gap-1 cursor-pointer"
+                          >
+                            <ArrowRight className="w-3.5 h-3.5 text-nova" />
+                            <span>Defer</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={mutatingTaskId === task.id}
+                            onClick={() => handleParkTask(task)}
+                            className="px-2.5 py-1.5 rounded-lg bg-stardust border border-cosmic text-dim hover:text-starlight hover:border-danger font-mono text-xs flex items-center gap-1 cursor-pointer"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                            <span>Park</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
         )}
       </div>
     </div>
   );
 }
-
-function WeekdayTaskCard({ task, rank, showScore, selectedDay, taskScheduledDay, isActive, onStart, onMarkDone, onAssignDay }) {
-  const [isHovered, setIsHovered] = useState(false);
-
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      className={`group relative rounded-xl p-4 glass border transition-all duration-200 backdrop-blur-md flex flex-wrap items-center justify-between gap-4 ${
-        isActive
-          ? 'bg-cosmic border-gold '
-          : 'border-pulsar/30 hover:border-gold/50 hover:bg-pulsar/10'
-      }`}
-    >
-      <div className="flex items-center gap-3.5 min-w-0 flex-1">
-        <div className="h-7 w-7 rounded-xl bg-void border border-pulsar/40 flex items-center justify-center text-xs font-mono font-bold text-gold shrink-0">
-          #{rank}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="text-base font-body font-semibold text-starlight truncate">
-              {task.title}
-            </h3>
-
-            {(showScore || isHovered) && task.wsjfScore !== undefined && (
-              <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold bg-gold/15 border border-gold/40 text-gold px-2.5 py-0.5 rounded-full">
-                <Award className="w-3 h-3 text-gold" />
-                <span>WSJF: {task.wsjfScore}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 mt-1 flex-wrap text-[11px] font-mono text-nova/60">
-            <span className="flex items-center gap-1 bg-void px-2 py-0.5 rounded-lg border border-pulsar/40">
-              <Clock className="w-3 h-3 text-pulsar" />
-              <span>{task.estimated_minutes || 30}m</span>
-            </span>
-
-            {task.deadline && (
-              <span className="flex items-center gap-1 bg-void px-2 py-0.5 rounded-lg border border-pulsar/40">
-                <Calendar className="w-3 h-3 text-gold" />
-                <span>{task.deadline}</span>
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1 bg-void border border-pulsar/40 px-2.5 py-1 rounded-xl text-xs font-mono text-nova/60">
-          <span>Move:</span>
-          <select
-            value={taskScheduledDay || selectedDay}
-            onChange={(e) => onAssignDay(e.target.value)}
-            className="bg-transparent text-gold font-bold outline-none cursor-pointer"
-          >
-            {WEEKDAYS.map((w) => (
-              <option key={w.id} value={w.id} className="bg-void text-starlight">
-                {w.short}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          onClick={onStart}
-          className="bg-gold/15 hover:bg-gold text-gold hover:text-void border border-gold/40 hover:border-gold font-display text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-1 transition-all shadow-sm active:scale-95 cursor-pointer"
-        >
-          <Play className="w-3 h-3 fill-current" />
-          <span>Start</span>
-        </button>
-
-        <button
-          onClick={onMarkDone}
-          className="p-2 rounded-xl glass border border-pulsar/30 text-nova/60 hover:text-emerald transition-all cursor-pointer"
-          title="Mark done"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-        </button>
-      </div>
-    </motion.div>
-  );
-}
-
-
-

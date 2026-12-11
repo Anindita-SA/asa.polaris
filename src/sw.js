@@ -75,22 +75,69 @@ function scheduleNudge(nudge) {
   }, Math.max(0, nudge.intervalMs));
 }
 
+function resolveAppUrl(rawUrl) {
+  const scopeUrl = (self.registration && self.registration.scope) || (self.location.origin + '/');
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return scopeUrl;
+  }
+  if (/^https?:\/\//i.test(rawUrl)) {
+    return rawUrl;
+  }
+  if (rawUrl.startsWith('/')) {
+    const scopePath = new URL(scopeUrl).pathname;
+    if (scopePath !== '/' && rawUrl.startsWith(scopePath)) {
+      return new URL(rawUrl.slice(scopePath.length), scopeUrl).href;
+    }
+    return new URL(rawUrl.replace(/^\/+/, ''), scopeUrl).href;
+  }
+  return new URL(rawUrl, scopeUrl).href;
+}
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json() || {};
+    } catch (e) {
+      payload = { body: event.data.text() };
+    }
+  }
+
+  const scopeUrl = (self.registration && self.registration.scope) || (self.location.origin + '/');
+  const defaultIcon = new URL('pwa-192x192.png', scopeUrl).href;
+  const title = payload.title || 'Polaris Reminder';
+  const options = {
+    body: payload.body || '',
+    icon: payload.icon || defaultIcon,
+    badge: payload.badge || defaultIcon,
+    tag: payload.tag || undefined,
+    requireInteraction: Boolean(payload.requireInteraction),
+    data: payload.data || {},
+    actions: Array.isArray(payload.actions) ? payload.actions : undefined
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  
+
+  const scopeUrl = (self.registration && self.registration.scope) || (self.location.origin + '/');
+  const rawUrl = event.notification && event.notification.data ? event.notification.data.url : '';
+  const targetUrl = resolveAppUrl(rawUrl);
+
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      const urlToFocus = new URL('/asa.polaris/', self.location.origin).href;
-      
       for (const client of clientList) {
-        // If we find an open window for Polaris, focus it
-        if (client.url.startsWith(urlToFocus) && 'focus' in client) {
+        if (client.url.startsWith(scopeUrl) && 'focus' in client) {
+          if (rawUrl && 'navigate' in client && client.url !== targetUrl) {
+            return client.navigate(targetUrl).then((navigated) => (navigated || client).focus());
+          }
           return client.focus();
         }
       }
-      // Otherwise, open a new window
       if (clients.openWindow) {
-        return clients.openWindow('/asa.polaris/');
+        return clients.openWindow(targetUrl);
       }
     })
   );

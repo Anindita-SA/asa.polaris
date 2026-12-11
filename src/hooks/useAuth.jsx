@@ -198,6 +198,28 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     let mounted = true
 
+    if (typeof window !== 'undefined' && window.localStorage.getItem('polaris_guest_mode') === 'true') {
+      const mockGuestUser = {
+        id: 'guest-local-uid',
+        email: 'guest@polaris.local',
+        user_metadata: { name: 'Guest Explorer' },
+        app_metadata: { provider: 'guest' },
+        aud: 'authenticated',
+        role: 'authenticated',
+      }
+      const mockProfile = {
+        id: 'guest-local-uid',
+        display_name: 'Guest Explorer',
+        avatar_url: null,
+        level: 1,
+        xp: 0,
+      }
+      setUser(mockGuestUser)
+      setProfile(mockProfile)
+      setLoading(false)
+      return () => { mounted = false }
+    }
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted) return
       const u = session?.user ?? null
@@ -328,37 +350,43 @@ export const AuthProvider = ({ children }) => {
   const signInAsGuest = useCallback(async () => {
     setLoading(true)
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: 'guest@polaris.com',
-        password: 'polarisguest123',
-      })
-      if (error) {
-        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-          email: 'guest@polaris.com',
-          password: 'polarisguest123',
-        })
-        if (signUpError) {
-          console.error('Guest sign up error:', signUpError)
-        } else if (signUpData?.user) {
-          setUser(signUpData.user)
-          await fetchProfile(signUpData.user.id)
-        }
-      } else if (data?.user) {
-        setUser(data.user)
-        await fetchProfile(data.user.id)
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('polaris_guest_mode', 'true')
       }
+      const mockGuestUser = {
+        id: 'guest-local-uid',
+        email: 'guest@polaris.local',
+        user_metadata: { name: 'Guest Explorer' },
+        app_metadata: { provider: 'guest' },
+        aud: 'authenticated',
+        role: 'authenticated',
+      }
+      const mockProfile = {
+        id: 'guest-local-uid',
+        display_name: 'Guest Explorer',
+        avatar_url: null,
+        level: 1,
+        xp: 0,
+      }
+      setUser(mockGuestUser)
+      setProfile(mockProfile)
     } catch (err) {
-      console.error('Guest sign in failed:', err)
+      console.error('Guest mode failed:', err)
     } finally {
       setLoading(false)
     }
   }, [])
 
   const signOut = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('polaris_guest_mode')
+    }
     fetchingFor.current = null
     seeding = false
     currentInitializedUserId = null
     clearSyncManager()
+    setUser(null)
+    setProfile(null)
     return supabase.auth.signOut()
   }, [])
 

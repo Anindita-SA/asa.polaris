@@ -74,10 +74,38 @@ serve(async (req) => {
     const user = { id: resolvedUserId }
 
     let force = false
+    let manual = false
+    let adminOverride = false
     try {
       const body = await req.json()
-      force = body.force === true
+      force = body?.force === true
+      manual = body?.manual === true
+      adminOverride = isServiceRole && (body?.admin_override === true || body?.force_admin === true)
     } catch (e) {}
+
+    const { data: settingsRow, error: settingsErr } = await supabaseClient
+      .from('user_settings')
+      .select('feature_flags')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle()
+
+    if (settingsErr) {
+      console.warn('Could not read user_settings pause flag:', settingsErr.message || settingsErr)
+    }
+
+    const isPaused = settingsRow?.feature_flags?.morning_brief_scout_paused === true
+    if (isPaused && !manual && !adminOverride) {
+      return new Response(JSON.stringify({
+        success: true,
+        skipped: true,
+        paused: true,
+        message: 'Morning Brief Scout is paused in settings.',
+      }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 200,
+      })
+    }
 
     const today = new Date().toLocaleDateString('en-CA')
     

@@ -12,8 +12,12 @@ This document maps features/tabs/panels to their component files, hooks, Supabas
 - `src/components/widgets/DayPlanBoard.jsx`
 - `src/components/widgets/TodayAgendaWidget.jsx`
 - `src/components/widgets/SparkPopup.jsx`
-**Hooks:** `useTodaysTasks.js`, `useMorningBrief.js`, `useMorningSequence.js`
-**Tables:** `tasks`, `daily_tasks`, `day_plan_blocks`, `morning_briefs`, `goals`, `hardware_opportunities`, `media_log`
+- `src/components/modals/MorningFocusPopup.jsx`
+- `src/components/modals/EodCheckinPopup.jsx`
+- `src/lib/workloadRhythm.js`
+- `scripts/local_runner.js`
+**Hooks:** `useTodaysTasks.js`, `useMorningBrief.js`, `useMorningSequence.js`, `useGoogleCalendarSync.js`
+**Tables:** `tasks`, `daily_tasks`, `daily_plan`, `daily_plan_items`, `day_plan_blocks`, `morning_briefs`, `goals`, `hardware_opportunities`, `media_log`, `workload_snapshots`, `calendar_events`, `day_state`, `pomodoro_logs`
 **Shared By:** Focus Board, Node Panel, Timeline, Hardware Scout (all interact with `tasks`).
 
 ## 2. Matrix Canvas (Task Matrix)
@@ -40,6 +44,7 @@ This document maps features/tabs/panels to their component files, hooks, Supabas
 - `src/components/curriculum/TopicCard.jsx`
 - `src/components/curriculum/BookSpine.jsx`
 - `src/components/curriculum/AddMediaModal.jsx`
+- `src/data/curriculumDefaults.js`
 **Tables:** `curriculum_categories`, `curricula`, `curriculum_topics`, `curriculum_resources`, `media_log`, `practice_scores`, `pomodoro_logs`
 **Shared By:** Day Brief View (shares `media_log`), Pomodoro Timer (shares `pomodoro_logs`).
 
@@ -113,8 +118,9 @@ This document maps features/tabs/panels to their component files, hooks, Supabas
 ## 14. Settings
 **Files:**
 - `src/components/panels/SettingsPanel.jsx`
-**Hooks:** `useUserSettings.js`, `useNotificationSettings.js`
-**Tables:** `user_settings`, `recurring_task_templates`
+- `src/sw.js`
+**Hooks:** `useUserSettings.js`, `useNotificationSettings.js`, `useWebPush.js`
+**Tables:** `user_settings`, `recurring_task_templates`, `push_subscriptions`
 
 ## Shared Utilities
 - **`src/lib/offlineApi.js`, `offlineStore.js`, `syncManager.js`, `syncQueue.js`**: Core indexedDB + Supabase sync engine. Used by EVERY feature that mutates data.
@@ -123,5 +129,5 @@ This document maps features/tabs/panels to their component files, hooks, Supabas
 - **`src/lib/safeMutate.js`**: Wrapper for executing offline mutations safely.
 - **`src/lib/sound.js`**: App-wide UI interaction sounds.
 - **`src/hooks/useAuth.jsx`**: Global app auth and initial context hydration.
-- **`src/components/layout/*`** (`HUD.jsx`, `BottomNav.jsx`, `Starfield.jsx`, `BottomSheet.jsx`): Shared shell layout.
+- **`src/pages/Dashboard.jsx` & `src/components/layout/*`** (`HUD.jsx`, `BottomNav.jsx`, `Starfield.jsx`, `BottomSheet.jsx`): Shared shell layout and view switching.
 - **`src/components/widgets/*`** (`PomodoroTimer.jsx`, `TimerTaskSearch.jsx`): Floating global tools.
