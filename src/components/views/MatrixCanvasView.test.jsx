@@ -1931,7 +1931,7 @@ describe('MatrixCanvasView', () => {
         expect(offlineApi.offlineUpdate).toHaveBeenCalledWith(
           'tasks',
           { id: 'parent-parked-unpark' },
-          { status: 'inbox', quadrant: null }
+          { status: 'active', quadrant: 'important_not_urgent' }
         );
         expect(offlineApi.offlineUpdate).toHaveBeenCalledWith(
           'tasks',
@@ -2166,7 +2166,7 @@ describe('MatrixCanvasView', () => {
         expect(offlineApi.offlineUpdate).toHaveBeenCalledWith(
           'tasks',
           { id: 'parked-parent-unpark-choice' },
-          { status: 'inbox', quadrant: null }
+          { status: 'active', quadrant: 'important_not_urgent' }
         );
       });
     });

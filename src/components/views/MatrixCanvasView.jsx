@@ -1075,7 +1075,23 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
 
   // Active matrix tasks (Finished tasks `status === 'done'` are hidden from matrix plane)
   const matrixTasks = useMemo(() => {
-    return filterMatrixNodes(tasks, {
+    const parentIds = new Set();
+    for (const t of tasks || []) {
+      if (t && t.parent_task_id) parentIds.add(t.parent_task_id);
+    }
+    const normalizedForMatrix = (tasks || []).map((t) => {
+      if (
+        t &&
+        !t.parent_task_id &&
+        parentIds.has(t.id) &&
+        !t.quadrant &&
+        ['active', 'in_progress', 'scheduled'].includes(t.status)
+      ) {
+        return { ...t, quadrant: 'important_not_urgent' };
+      }
+      return t;
+    });
+    return filterMatrixNodes(normalizedForMatrix, {
       overlookDays,
       hideReminders,
       hidePolaris,
@@ -1151,6 +1167,11 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
         payload.deadline = null;
         payload.deadline_source = 'manual';
       }
+    } else if (field === 'status' && value !== 'parked' && currentTask?.status === 'parked') {
+      const isParent = tasks.some(t => t.parent_task_id === taskId);
+      if (isParent && !currentTask?.quadrant) {
+        payload.quadrant = 'important_not_urgent';
+      }
     } else if (field === 'quadrant' && value !== null && currentTask?.status === 'parked') {
       payload.status = 'inbox';
     }
@@ -1203,13 +1224,15 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
     }
   };
 
-  const handleUnparkParent = async (parentTask, targetStatus = 'inbox') => {
+  const handleUnparkParent = async (parentTask, targetStatus = 'active') => {
     const unfinishedChildren = tasks.filter(t => t.parent_task_id === parentTask.id && t.status !== 'done' && t.status !== 'archived');
     const childIds = unfinishedChildren.map(c => c.id);
+    const resolvedStatus = targetStatus === 'inbox' ? 'active' : targetStatus;
+    const restoredQuadrant = parentTask.quadrant || 'important_not_urgent';
 
     setTasks((prev) => prev.map((t) => {
       if (t.id === parentTask.id) {
-        return { ...t, status: targetStatus, quadrant: null };
+        return { ...t, status: resolvedStatus, quadrant: restoredQuadrant };
       }
       if (childIds.includes(t.id)) {
         return { ...t, status: 'inbox', quadrant: null };
@@ -1218,7 +1241,7 @@ export default function MatrixCanvasView({ onTasksChanged, refreshTrigger }) {
     }));
 
     try {
-      const { error } = await offlineUpdate('tasks', { id: parentTask.id }, { status: targetStatus, quadrant: null });
+      const { error } = await offlineUpdate('tasks', { id: parentTask.id }, { status: resolvedStatus, quadrant: restoredQuadrant });
       if (error) throw error;
       for (const childId of childIds) {
         await offlineUpdate('tasks', { id: childId }, { status: 'inbox', quadrant: null });
